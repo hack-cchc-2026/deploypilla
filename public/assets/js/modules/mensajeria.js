@@ -15,7 +15,7 @@ const SGR_Mensajeria = {
     RUTA: '/mensajeria',
     data: {
         tab: 'conversaciones',
-        canales: { EMAIL: false, TELEGRAM: false },
+        canales: { EMAIL: false, TELEGRAM: false, WEB: true, AGENTE: false },
         sync: {},
         conversaciones: [],
         contactos: [],
@@ -29,6 +29,14 @@ const SGR_Mensajeria = {
         return String(v ?? '').replace(/[&<>"']/g, c => ({
             '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
         }[c]));
+    },
+
+    nombreCanal(c) {
+        return { EMAIL: 'Correo', TELEGRAM: 'Telegram', WEB: 'Chat web' }[c] || c;
+    },
+
+    claseCanal(c) {
+        return { EMAIL: 'badge-info', TELEGRAM: 'badge-success', WEB: 'badge-warning' }[c] || 'badge-info';
     },
 
     can(metodo) {
@@ -137,6 +145,11 @@ const SGR_Mensajeria = {
                         <div class="form-group">
                             <label for="msj-c-email">Correo electrónico</label>
                             <input type="email" id="msj-c-email" class="form-control" maxlength="254">
+                        </div>
+                        <div class="form-group" id="msj-c-usuario-grupo">
+                            <label for="msj-c-usuario">Cuenta del portal (chat web)</label>
+                            <select id="msj-c-usuario" class="form-control"></select>
+                            <small style="color:var(--gray-500)">Solo usuarios con rol «Proveedor» que aún no tienen contacto. Se crean en Administración → Usuarios.</small>
                         </div>
                     </div>
                     <div class="modal-footer">
@@ -251,7 +264,10 @@ const SGR_Mensajeria = {
             const tip = err ? ` title="${this.esc(err)}"` : '';
             return `<span class="badge ${cls}"${tip}>${nombre}: ${txt}</span>`;
         };
-        el.innerHTML = chip('Correo', 'EMAIL') + ' ' + chip('Telegram', 'TELEGRAM');
+        const agente = this.data.canales.AGENTE;
+        const errAg = this.data.sync.AGENTE && this.data.sync.AGENTE.error;
+        const chipAgente = `<span class="badge ${!agente ? 'badge-danger' : (errAg ? 'badge-warning' : 'badge-success')}"${errAg ? ` title="${this.esc(errAg)}"` : ''}>Agente IA: ${!agente ? 'no configurado' : (errAg ? 'con errores' : 'activo')}</span>`;
+        el.innerHTML = chip('Correo', 'EMAIL') + ' ' + chip('Telegram', 'TELEGRAM') + ' ' + chipAgente;
     },
 
     // ========================================================
@@ -271,6 +287,7 @@ const SGR_Mensajeria = {
                         <option value="">Todos los canales</option>
                         <option value="EMAIL">Correo</option>
                         <option value="TELEGRAM">Telegram</option>
+                        <option value="WEB">Chat web</option>
                     </select>
                     <div id="msj-lista" class="msj-lista"></div>
                 </div>
@@ -294,14 +311,14 @@ const SGR_Mensajeria = {
             return;
         }
         el.innerHTML = this.data.conversaciones.map(c => {
-            const canal = c.canal === 'EMAIL' ? 'Correo' : 'Telegram';
+            const canal = this.nombreCanal(c.canal);
             const titulo = c.canal === 'EMAIL' && c.asunto ? c.asunto : canal;
             const fecha = c.ultimoMensajeEn ? new Date(c.ultimoMensajeEn).toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' }) : '';
             return `
             <button type="button" class="msj-item ${c.id === this.data.activa ? 'activa' : ''}" onclick="SGR_Mensajeria.abrir(${Number(c.id)})">
                 <span class="msj-item-top">
                     <strong>${this.esc(c.contacto)}</strong>
-                    <span class="badge ${c.canal === 'EMAIL' ? 'badge-info' : 'badge-success'}">${canal}</span>
+                    <span class="badge ${this.claseCanal(c.canal)}">${canal}</span>
                 </span>
                 <span class="msj-item-asunto">${this.esc(titulo)}</span>
                 <span class="msj-item-vista">${this.esc(c.vista || '')}</span>
@@ -326,7 +343,7 @@ const SGR_Mensajeria = {
             return;
         }
         const c = h.conversacion;
-        const canal = c.canal === 'EMAIL' ? 'Correo' : 'Telegram';
+        const canal = this.nombreCanal(c.canal);
 
         const mensajes = h.mensajes.map(m => {
             const saliente = m.direccion === 'SALIENTE';
@@ -357,20 +374,46 @@ const SGR_Mensajeria = {
             <div class="msj-hilo-cab">
                 <div>
                     <strong>${this.esc(c.contacto)}</strong>
-                    <span class="badge ${c.canal === 'EMAIL' ? 'badge-info' : 'badge-success'}">${canal}</span>
+                    <span class="badge ${this.claseCanal(c.canal)}">${canal}</span>
+                    ${this.controlAtencion(c)}
                 </div>
                 ${c.asunto ? `<div class="msj-hilo-asunto">${this.esc(c.asunto)}</div>` : ''}
             </div>
             <div class="msj-mensajes" id="msj-mensajes">${mensajes}</div>
             ${this.can('POST') ? `
             <div class="msj-responder">
-                <textarea id="msj-resp" class="form-control" rows="3" maxlength="10000" placeholder="Escribe tu respuesta..."></textarea>
+                <textarea id="msj-resp" class="form-control" rows="3" maxlength="10000" placeholder="${c.canal === 'WEB' && c.atencion !== 'PERSONA' ? 'Al responder tomas la conversación y el agente deja de contestar.' : 'Escribe tu respuesta...'}"></textarea>
                 <button class="btn btn-primary" id="msj-resp-enviar">Enviar</button>
             </div>` : ''}`;
 
         const caja = document.getElementById('msj-mensajes');
         if (caja && irAlFinal) caja.scrollTop = caja.scrollHeight;
         document.getElementById('msj-resp-enviar')?.addEventListener('click', () => this.responder());
+    },
+
+    /** Chat web: quién atiende y botón para tomar la conversación o devolverla al agente. */
+    controlAtencion(c) {
+        if (c.canal !== 'WEB') return '';
+        const persona = c.atencion === 'PERSONA';
+        const sinAgente = !persona && !this.data.canales.AGENTE;
+        let html = `<span class="badge ${persona ? 'badge-success' : (sinAgente ? 'badge-warning' : 'badge-info')}">${persona ? 'Atiende una persona' : (sinAgente ? 'Sin atender (agente no configurado)' : 'Atiende el agente')}</span>`;
+        if (this.can('PUT')) {
+            html += persona
+                ? (this.data.canales.AGENTE ? ` <button class="btn btn-sm" onclick="SGR_Mensajeria.cambiarAtencion(${Number(c.id)}, 'AGENTE')">Devolver al agente</button>` : '')
+                : ` <button class="btn btn-sm btn-primary" onclick="SGR_Mensajeria.cambiarAtencion(${Number(c.id)}, 'PERSONA')">Tomar conversación</button>`;
+        }
+        return html;
+    },
+
+    async cambiarAtencion(id, atencion) {
+        const r = await SGR.api('/api/mensajeria/conversaciones', { method: 'PUT', body: { id, atencion } });
+        if (r && r.success) {
+            SGR.toast(atencion === 'PERSONA' ? 'Tomaste la conversación.' : 'Conversación devuelta al agente.', 'success');
+            await this.cargarHilo(id);
+            await this.cargarConversaciones(true);
+        } else {
+            SGR.toast((r && r.message) || 'No se pudo cambiar la atención.', 'error');
+        }
     },
 
     async responder() {
@@ -428,6 +471,7 @@ const SGR_Mensajeria = {
             const opciones = [];
             if (c && c.email && this.data.canales.EMAIL) opciones.push(['EMAIL', 'Correo']);
             if (c && c.telegram && this.data.canales.TELEGRAM) opciones.push(['TELEGRAM', 'Telegram']);
+            if (c && c.idUsuario) opciones.push(['WEB', 'Chat web']);
             canalSel.innerHTML = opciones.map(([v, t]) => `<option value="${v}">${t}</option>`).join('');
 
             const ayuda = document.getElementById('msj-m-ayuda');
@@ -435,6 +479,7 @@ const SGR_Mensajeria = {
                 const motivos = [];
                 if (c && !c.email) motivos.push('no tiene correo');
                 else if (!this.data.canales.EMAIL) motivos.push('el correo no está configurado');
+                if (c && !c.idUsuario) motivos.push('no tiene cuenta del portal');
                 if (c && !c.telegram) motivos.push('no vinculó Telegram');
                 else if (!this.data.canales.TELEGRAM) motivos.push('Telegram no está configurado');
                 ayuda.textContent = 'Sin canales disponibles: ' + motivos.join(' y ') + '.';
@@ -492,6 +537,7 @@ const SGR_Mensajeria = {
                 <td>${this.esc(c.organizacion || '-')}</td>
                 <td>${this.esc(c.email || '-')}</td>
                 <td>${tg}</td>
+                <td>${c.usuarioEmail ? `<span class="badge badge-success" title="${this.esc(c.usuarioEmail)}">Con acceso</span>` : '<span class="badge badge-info">Sin acceso</span>'}</td>
                 <td>
                     ${SGR.permBtn(this.RUTA, 'PUT', `<button class="btn btn-sm btn-primary btn-icon" onclick="SGR_Mensajeria.editarContacto(${id})" title="Editar">✎</button>`)}
                     ${this.can('POST') && this.data.canales.TELEGRAM && !c.telegram
@@ -499,7 +545,7 @@ const SGR_Mensajeria = {
                     ${SGR.permBtn(this.RUTA, 'DELETE', `<button class="btn btn-sm btn-danger btn-icon" onclick="SGR_Mensajeria.baja(${id})" title="Dar de baja">✕</button>`)}
                 </td>
             </tr>`;
-        }).join('') || '<tr><td colspan="5" style="text-align:center;padding:32px;color:var(--gray-400);">Sin contactos todavía.</td></tr>';
+        }).join('') || '<tr><td colspan="6" style="text-align:center;padding:32px;color:var(--gray-400);">Sin contactos todavía.</td></tr>';
 
         panel.innerHTML = `
             <div style="display:flex;justify-content:flex-end;margin-bottom:12px;">
@@ -507,20 +553,33 @@ const SGR_Mensajeria = {
             </div>
             <div class="table-container">
                 <table>
-                    <thead><tr><th>Nombre</th><th>Organización</th><th>Correo</th><th>Telegram</th><th>Acciones</th></tr></thead>
+                    <thead><tr><th>Nombre</th><th>Organización</th><th>Correo</th><th>Telegram</th><th>Portal</th><th>Acciones</th></tr></thead>
                     <tbody>${filas}</tbody>
                 </table>
             </div>`;
         document.getElementById('msj-nuevo-contacto')?.addEventListener('click', () => this.nuevoContacto());
     },
 
-    nuevoContacto() {
+    /** Carga las cuentas Proveedor disponibles; `actual` es la ya vinculada (si hay). */
+    async cargarUsuariosPortal(idContacto, actual) {
+        const sel = document.getElementById('msj-c-usuario');
+        const r = await SGR.api('/api/mensajeria/usuarios-portal' + (idContacto ? '?contacto=' + encodeURIComponent(idContacto) : ''));
+        const lista = (r && r.success) ? r.data.usuarios : [];
+        sel.innerHTML = '<option value="">Sin acceso al portal</option>' + lista.map(u =>
+            `<option value="${this.esc(u.id)}">${this.esc(u.email)}${u.nombre ? ' — ' + this.esc(u.nombre) : ''}</option>`).join('');
+        sel.value = actual || '';
+        // Sin permiso PUT no se puede cambiar el vínculo
+        sel.disabled = !this.can('PUT') && !!idContacto;
+    },
+
+    async nuevoContacto() {
         document.getElementById('msj-c-titulo').textContent = 'Nuevo contacto';
         ['msj-c-id', 'msj-c-nombre', 'msj-c-org', 'msj-c-email'].forEach(i => document.getElementById(i).value = '');
+        await this.cargarUsuariosPortal(null, '');
         this.abrirModal('msj-modal-contacto');
     },
 
-    editarContacto(id) {
+    async editarContacto(id) {
         const c = this.data.contactos.find(x => x.id === id);
         if (!c) return;
         document.getElementById('msj-c-titulo').textContent = 'Editar contacto';
@@ -528,6 +587,7 @@ const SGR_Mensajeria = {
         document.getElementById('msj-c-nombre').value = c.nombre || '';
         document.getElementById('msj-c-org').value = c.organizacion || '';
         document.getElementById('msj-c-email').value = c.email || '';
+        await this.cargarUsuariosPortal(c.id, c.idUsuario || '');
         this.abrirModal('msj-modal-contacto');
     },
 
@@ -537,6 +597,7 @@ const SGR_Mensajeria = {
             nombre: document.getElementById('msj-c-nombre').value.trim(),
             organizacion: document.getElementById('msj-c-org').value.trim(),
             email: document.getElementById('msj-c-email').value.trim(),
+            idUsuario: document.getElementById('msj-c-usuario').value,
         };
         if (!body.nombre) return SGR.toast('El nombre es obligatorio.', 'warning');
         if (id) body.id = Number(id);

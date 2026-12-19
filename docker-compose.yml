@@ -8,6 +8,8 @@ x-mensajeria-env: &mensajeria_env
   MAIL_IMAP_HOST: ${MAIL_IMAP_HOST:-imap.gmail.com}
   MAIL_IMAP_PORT: ${MAIL_IMAP_PORT:-993}
   TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  AGENTE_MODELO: ${AGENTE_MODELO:-claude-haiku-5-5}
 
 services:
 

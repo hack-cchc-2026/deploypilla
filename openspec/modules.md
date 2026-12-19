@@ -10,6 +10,6 @@ Todo requerimiento, diseño y tarea se asigna a uno de estos módulos. Si el mó
 | `admin-roles` | Gestión de Roles | `/admin/roles` | `sis` | Implementado | [spec](specs/admin-roles/spec.md) |
 | `admin-modulos` | Gestor de Módulos | `/admin/modulos` | `sis` | Implementado | [spec](specs/admin-modulos/spec.md) |
 | `auditoria` | Auditoría | `/auditoria` | `sis` | Implementado | [spec](specs/auditoria/spec.md) |
-| `mensajeria` | Mensajería (correo y Telegram) | `/mensajeria`, `/api/mensajeria/*` | `prc` | Implementado | [spec](specs/mensajeria/spec.md) |
+| `mensajeria` | Mensajería (correo, Telegram y chat web) | `/mensajeria`, `/api/mensajeria/*` | `prc` | Implementado | [spec](specs/mensajeria/spec.md) |
 
 Estados: `Propuesto` → `En desarrollo` → `Implementado` → `Obsoleto`.

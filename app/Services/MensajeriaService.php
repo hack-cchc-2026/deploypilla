@@ -35,6 +35,8 @@ class MensajeriaService
         return [
             'EMAIL'    => (bool) $this->cfg['email']['habilitado'],
             'TELEGRAM' => (bool) $this->cfg['telegram']['habilitado'],
+            'WEB'      => true,
+            'AGENTE'   => (bool) $this->cfg['agente']['habilitado'],
         ];
     }
 
@@ -69,8 +71,8 @@ class MensajeriaService
         string $etiquetaUsuario = 'SYSTEM'
     ): array {
         $canal = strtoupper(trim($canal));
-        if (!in_array($canal, ['EMAIL', 'TELEGRAM'], true)) {
-            throw new MensajeriaException('Canal inválido. Use EMAIL o TELEGRAM.');
+        if (!in_array($canal, ['EMAIL', 'TELEGRAM', 'WEB'], true)) {
+            throw new MensajeriaException('Canal inválido. Use EMAIL, TELEGRAM o WEB.');
         }
         if (empty($this->canalesHabilitados()[$canal])) {
             throw new MensajeriaException('El canal ' . $canal . ' no está configurado en el servidor.', 409);
@@ -80,7 +82,7 @@ class MensajeriaService
         if ($cuerpo === '') {
             throw new MensajeriaException('El mensaje no puede estar vacío.');
         }
-        $max = $canal === 'TELEGRAM' ? min(4000, $this->cfg['limites']['cuerpo_max']) : $this->cfg['limites']['cuerpo_max'];
+        $max = in_array($canal, ['TELEGRAM', 'WEB'], true) ? min(4000, $this->cfg['limites']['cuerpo_max']) : $this->cfg['limites']['cuerpo_max'];
         if (mb_strlen($cuerpo) > $max) {
             throw new MensajeriaException("El mensaje supera el máximo de {$max} caracteres.");
         }
@@ -92,6 +94,9 @@ class MensajeriaService
         if ($canal === 'EMAIL' && empty($contacto['Email'])) {
             throw new MensajeriaException('El contacto no tiene correo registrado.');
         }
+        if ($canal === 'WEB' && empty($contacto['IdUsuario'])) {
+            throw new MensajeriaException('El contacto no tiene una cuenta del portal vinculada.');
+        }
         if ($canal === 'TELEGRAM' && empty($contacto['TelegramChatId'])) {
             throw new MensajeriaException('El contacto aún no vinculó su Telegram. Genere un código de vínculo.');
         }
@@ -102,6 +107,10 @@ class MensajeriaService
         }
 
         $asunto = $asunto !== null ? $this->limpiarAsunto($asunto) : null;
+
+        if ($canal === 'WEB') {
+            return $this->enviarWeb($idContacto, $cuerpo, $idConversacion, $remitenteTipo, $idUsuario, $etiquetaUsuario);
+        }
 
         if ($idConversacion !== null) {
             $conv = $this->model->conversacion($idConversacion);
@@ -132,6 +141,193 @@ class MensajeriaService
         ], null, $idUsuario);
 
         return ['idMensaje' => $idMensaje, 'idConversacion' => $idConversacion];
+    }
+
+    // ========================================================
+    // CANAL WEB (portal del proveedor)
+    // ========================================================
+
+    /** Conversación web continua del contacto; se crea la primera vez. */
+    private function conversacionWeb(int $idContacto, string $etiqueta): int
+    {
+        $conv = $this->model->conversacionAbierta($idContacto, 'WEB');
+        return $conv ? (int) $conv['IdConversacion']
+            : $this->model->crearConversacion($idContacto, 'WEB', null, $etiqueta);
+    }
+
+    /**
+     * Personal (o agente) escribe al proveedor por el chat web: se entrega al instante.
+     * Si escribe una persona, la conversación pasa a atención PERSONA (el agente se calla).
+     */
+    private function enviarWeb(int $idContacto, string $cuerpo, ?int $idConversacion, string $remitenteTipo, ?string $idUsuario, string $etiqueta): array
+    {
+        if ($idConversacion !== null) {
+            $conv = $this->model->conversacion($idConversacion);
+            if (!$conv || (int) $conv['IdContacto'] !== $idContacto || $conv['Canal'] !== 'WEB') {
+                throw new MensajeriaException('La conversación no corresponde al contacto y canal indicados.');
+            }
+        } else {
+            $idConversacion = $this->conversacionWeb($idContacto, $etiqueta);
+        }
+
+        $idMensaje = $this->model->guardarSalienteWeb($idConversacion, $cuerpo, $remitenteTipo, $idUsuario, $etiqueta);
+        if ($remitenteTipo === 'USUARIO') {
+            $this->model->establecerAtencion($idConversacion, 'PERSONA', $idUsuario);
+        }
+        Audit::log('MENSAJE_ENVIADO', 'Mensaje', (string) $idMensaje, [
+            'canal' => 'WEB', 'contacto' => $idContacto, 'remitente' => $remitenteTipo,
+        ], null, $idUsuario);
+
+        return ['idMensaje' => $idMensaje, 'idConversacion' => $idConversacion];
+    }
+
+    /**
+     * Chat del proveedor autenticado. La identidad sale SIEMPRE de la sesión: no hay ids que
+     * el cliente pueda manipular para leer la conversación de otro proveedor.
+     *
+     * @return array{contacto:array, idConversacion:?int, atencion:string}
+     * @throws MensajeriaException 403 si la cuenta no tiene un contacto vinculado
+     */
+    private function contextoPortal(string $idUsuario): array
+    {
+        $contacto = $this->model->contactoPorUsuario($idUsuario);
+        if (!$contacto) {
+            throw new MensajeriaException('Su cuenta aún no está vinculada a un contacto. Pida al equipo que la active.', 403);
+        }
+        $conv = $this->model->conversacionAbierta((int) $contacto['IdContacto'], 'WEB');
+        $atencion = 'AGENTE';
+        if ($conv) {
+            $completa = $this->model->conversacion((int) $conv['IdConversacion']);
+            $atencion = $completa['Atencion'] ?? 'AGENTE';
+        }
+        return [
+            'contacto'       => $contacto,
+            'idConversacion' => $conv ? (int) $conv['IdConversacion'] : null,
+            'atencion'       => $atencion,
+        ];
+    }
+
+    /** Lectura incremental del chat del proveedor (mensajes con id > $desde). */
+    public function leerPortal(string $idUsuario, int $desde = 0): array
+    {
+        $ctx = $this->contextoPortal($idUsuario);
+        $mensajes = $ctx['idConversacion'] ? $this->model->mensajesWeb($ctx['idConversacion'], max(0, $desde)) : [];
+        return [
+            'contacto'    => ['nombre' => $ctx['contacto']['Nombre'], 'organizacion' => $ctx['contacto']['Organizacion']],
+            'atencion'    => $ctx['atencion'],
+            'agenteActivo' => (bool) $this->cfg['agente']['habilitado'],
+            'mensajes'    => $mensajes,
+        ];
+    }
+
+    /** El proveedor escribe en su chat. */
+    public function escribirPortal(string $idUsuario, string $cuerpo, string $etiqueta): array
+    {
+        $ctx = $this->contextoPortal($idUsuario);
+
+        $cuerpo = trim($cuerpo);
+        if ($cuerpo === '') {
+            throw new MensajeriaException('El mensaje no puede estar vacío.');
+        }
+        $max = (int) $this->cfg['limites']['cuerpo_web_max'];
+        if (mb_strlen($cuerpo) > $max) {
+            throw new MensajeriaException("El mensaje supera el máximo de {$max} caracteres.");
+        }
+        if ($this->model->entrantesWebRecientes($idUsuario) >= (int) $this->cfg['limites']['web_por_minuto_usuario']) {
+            throw new MensajeriaException('Está escribiendo muy rápido. Espere unos segundos.', 429);
+        }
+
+        $idConv = $ctx['idConversacion'] ?? $this->conversacionWeb((int) $ctx['contacto']['IdContacto'], $etiqueta);
+        $pendiente = $ctx['atencion'] === 'AGENTE' && $this->cfg['agente']['habilitado'];
+        $idMensaje = $this->model->guardarEntranteWeb($idConv, $cuerpo, $idUsuario, $pendiente);
+
+        Audit::log('MENSAJE_RECIBIDO', 'Mensaje', (string) $idMensaje, ['canal' => 'WEB'], null, $idUsuario);
+        return ['idMensaje' => $idMensaje];
+    }
+
+    /** Traspasa una conversación web a una persona o la devuelve al agente. */
+    public function cambiarAtencion(int $idConversacion, string $atencion, ?string $idUsuario): void
+    {
+        $conv = $this->model->conversacion($idConversacion);
+        if (!$conv || $conv['Canal'] !== 'WEB') {
+            throw new MensajeriaException('Conversación web no encontrada.', 404);
+        }
+        if (!in_array($atencion, ['AGENTE', 'PERSONA'], true)) {
+            throw new MensajeriaException('Atención inválida.');
+        }
+        if ($atencion === 'AGENTE' && !$this->cfg['agente']['habilitado']) {
+            throw new MensajeriaException('El agente no está configurado en el servidor.', 409);
+        }
+        $this->model->establecerAtencion($idConversacion, $atencion, $idUsuario);
+        Audit::log('CONVERSACION_ATENCION', 'Conversacion', (string) $idConversacion, ['atencion' => $atencion], null, $idUsuario);
+    }
+
+    // ========================================================
+    // AGENTE (lo ejecuta el proceso en segundo plano)
+    // ========================================================
+
+    /** Responde las conversaciones web pendientes. @return int respuestas generadas */
+    public function procesarAgente(): int
+    {
+        if (!$this->cfg['agente']['habilitado']) {
+            return 0;
+        }
+        $agente = new AgenteService($this->cfg['agente']);
+        $hechas = 0;
+        $ultimoError = null;
+        $trabajo = false;
+
+        foreach ($this->model->conversacionesConPendienteAgente(3) as $fila) {
+            $trabajo = true;
+            $idConv = (int) $fila['IdConversacion'];
+            $conv = $this->model->conversacion($idConv);
+            if (!$conv) {
+                $this->model->limpiarPendientesAgente($idConv);
+                continue;
+            }
+            $historial = array_map(fn(array $m) => [
+                'role'    => $m['Direccion'] === 'ENTRANTE' ? 'user' : 'assistant',
+                'content' => (string) $m['Cuerpo'],
+            ], $this->model->ultimosMensajes($idConv, (int) $this->cfg['agente']['contexto']));
+
+            try {
+                $contacto = $this->model->contacto((int) $conv['IdContacto']);
+                $texto = $agente->responder(
+                    AgenteService::instrucciones((string) $conv['ContactoNombre'], $contacto['Organizacion'] ?? null),
+                    $historial
+                );
+                // Si una persona tomó la conversación mientras el agente pensaba, no se responde
+                $actual = $this->model->conversacion($idConv);
+                if (!$actual || $actual['Atencion'] !== 'AGENTE') {
+                    $this->model->limpiarPendientesAgente($idConv);
+                    continue;
+                }
+                $this->model->guardarSalienteWeb($idConv, $texto, 'AGENTE', null, 'AGENTE');
+                $this->model->limpiarPendientesAgente($idConv);
+                $hechas++;
+            } catch (\Throwable $e) {
+                $permanente = $e instanceof MensajeriaException && $e->esPermanente();
+                $intentos = (int) $fila['Intentos'] + 1;
+                $this->model->sumarIntentoAgente($idConv);
+                $motivo = $e instanceof \RuntimeException ? $e->getMessage() : 'Error interno del agente.';
+                $ultimoError = $motivo;
+                Logger::warning('Falla del agente', ['conversacion' => $idConv, 'error' => $motivo, 'intento' => $intentos]);
+
+                if ($permanente || $intentos >= (int) $this->cfg['agente']['max_intentos']) {
+                    $this->model->guardarSalienteWeb(
+                        $idConv,
+                        'Un integrante del equipo continuará esta conversación en cuanto pueda. Gracias por su paciencia.',
+                        'AGENTE', null, 'AGENTE'
+                    );
+                    $this->model->establecerAtencion($idConv, 'PERSONA', null);
+                    Audit::log('AGENTE_FALLIDO', 'Conversacion', (string) $idConv, ['motivo' => $motivo], 'sistema');
+                }
+            }
+        }
+        if ($trabajo) {
+            $this->model->guardarEstadoSync('AGENTE', null, $ultimoError);
+        }
+        return $hechas;
     }
 
     /** Conversación con sus mensajes en orden cronológico. */

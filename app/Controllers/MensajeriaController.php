@@ -42,7 +42,7 @@ class MensajeriaController extends BaseController
     {
         $canales = $this->service->canalesHabilitados();
         $sync = [];
-        foreach (['EMAIL', 'TELEGRAM'] as $canal) {
+        foreach (['EMAIL', 'TELEGRAM', 'AGENTE'] as $canal) {
             $e = $this->model->estadoSync($canal);
             $sync[$canal] = [
                 'ultimoCiclo' => $e['UltimoCicloEn'] ?? null,
@@ -65,6 +65,8 @@ class MensajeriaController extends BaseController
             'email'          => $c['Email'],
             'telegram'       => $c['TelegramChatId'] !== null,
             'codigoVigente'  => (bool) $c['CodigoVigente'],
+            'idUsuario'      => $c['IdUsuario'],
+            'usuarioEmail'   => $c['UsuarioEmail'],
         ], $this->model->listarContactos());
 
         $this->response->success(['contactos' => $filas]);
@@ -79,6 +81,7 @@ class MensajeriaController extends BaseController
             $this->response->error('Ya existe un contacto con ese correo.', 409);
             return;
         }
+        if (!$this->validarUsuarioPortal($d, null)) return;
 
         try {
             $id = $this->model->crearContacto($d, $this->etiquetaUsuario());
@@ -109,6 +112,7 @@ class MensajeriaController extends BaseController
             $this->response->error('Ya existe otro contacto con ese correo.', 409);
             return;
         }
+        if (!$this->validarUsuarioPortal($d, $id)) return;
 
         try {
             $this->model->actualizarContacto($id, $d);
@@ -188,7 +192,7 @@ class MensajeriaController extends BaseController
     public function conversaciones(): void
     {
         $canal = strtoupper((string) $this->request->getQuery('canal', ''));
-        $canal = in_array($canal, ['EMAIL', 'TELEGRAM'], true) ? $canal : null;
+        $canal = in_array($canal, ['EMAIL', 'TELEGRAM', 'WEB'], true) ? $canal : null;
         $estado = strtoupper((string) $this->request->getQuery('estado', ''));
         $estado = in_array($estado, ['ABIERTA', 'CERRADA'], true) ? $estado : null;
 
@@ -198,6 +202,7 @@ class MensajeriaController extends BaseController
             'canal'               => $c['Canal'],
             'asunto'              => $c['Asunto'],
             'estado'              => $c['Estado'],
+            'atencion'            => $c['Atencion'],
             'ultimoMensajeEn'     => $c['UltimoMensajeEn'],
             'contacto'            => $c['ContactoNombre'],
             'organizacion'        => $c['ContactoOrganizacion'],
@@ -230,6 +235,7 @@ class MensajeriaController extends BaseController
                 'canal'      => $c['Canal'],
                 'asunto'     => $c['Asunto'],
                 'estado'     => $c['Estado'],
+                'atencion'   => $c['Atencion'],
                 'contacto'   => $c['ContactoNombre'],
             ],
             'mensajes' => array_map(fn(array $m) => [
@@ -284,8 +290,61 @@ class MensajeriaController extends BaseController
     }
 
     // ========================================================
+    // CHAT WEB: TRASPASO Y USUARIOS DEL PORTAL
+    // ========================================================
+
+    /** PUT /api/mensajeria/conversaciones  {id, atencion: AGENTE|PERSONA} */
+    public function cambiarAtencion(): void
+    {
+        $id = $this->idEntero($this->request->getBody('id'));
+        $atencion = strtoupper((string) $this->request->getBody('atencion', ''));
+        if ($id === null || !in_array($atencion, ['AGENTE', 'PERSONA'], true)) {
+            $this->response->error('Datos inválidos.', 422);
+            return;
+        }
+        try {
+            $this->service->cambiarAtencion($id, $atencion, $this->getUserId());
+            $this->response->success(['id' => $id, 'atencion' => $atencion], 'Atención actualizada.');
+        } catch (MensajeriaException $e) {
+            $this->response->error($e->getMessage(), $e->codigoHttp());
+        } catch (\Throwable $e) {
+            Logger::exception($e, ['origen' => __METHOD__]);
+            $this->response->internalError('Error al cambiar la atención.');
+        }
+    }
+
+    /** GET /api/mensajeria/usuarios-portal?contacto=ID  Usuarios Proveedor aún sin contacto. */
+    public function usuariosPortal(): void
+    {
+        $contacto = $this->idEntero($this->request->getQuery('contacto'));
+        $filas = array_map(fn(array $u) => [
+            'id'     => $u['IdUsuario'],
+            'email'  => $u['Email'],
+            'nombre' => trim((string) $u['Nombre']),
+        ], $this->model->usuariosPortalDisponibles($contacto));
+        $this->response->success(['usuarios' => $filas]);
+    }
+
+    // ========================================================
     // UTILIDADES
     // ========================================================
+
+    /** El usuario indicado debe existir con rol Proveedor y no estar ya vinculado a otro contacto. */
+    private function validarUsuarioPortal(array $d, ?int $idContacto): bool
+    {
+        if (empty($d['idUsuario'])) {
+            return true;
+        }
+        if (!$this->isValidUuid($d['idUsuario']) || !$this->model->usuarioEsProveedor($d['idUsuario'])) {
+            $this->response->error('El usuario indicado no existe o no tiene el rol Proveedor.', 422);
+            return false;
+        }
+        if ($this->model->usuarioYaVinculado($d['idUsuario'], $idContacto)) {
+            $this->response->error('Ese usuario ya está vinculado a otro contacto.', 409);
+            return false;
+        }
+        return true;
+    }
 
     /** Valida y normaliza los datos de un contacto del body. */
     private function validarContacto(): ?array
@@ -306,11 +365,17 @@ class MensajeriaController extends BaseController
             return null;
         }
 
-        return [
+        $datos = [
             'nombre'       => $nombre,
             'organizacion' => $org !== '' ? $org : null,
             'email'        => $email !== '' ? $email : null,
         ];
+        // Solo si viene la clave: así editar nombre o correo no desvincula la cuenta del portal
+        if (array_key_exists('idUsuario', $body)) {
+            $u = is_string($body['idUsuario']) ? trim($body['idUsuario']) : '';
+            $datos['idUsuario'] = $u !== '' ? $u : null;
+        }
+        return $datos;
     }
 
     private function idEntero(mixed $v): ?int
