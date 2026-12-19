@@ -57,6 +57,8 @@ const SGR_Orquestador = {
         const root = document.getElementById('orq-root');
         root.addEventListener('click', (e) => {
             if (e.target.closest('[data-cerrar]') || e.target.classList.contains('modal-overlay')) { this.cerrar(); return; }
+            const abrir = e.target.closest('[data-abrir]');
+            if (abrir) { this.abrir(Number(abrir.dataset.abrir)); return; }
             const rev = e.target.closest('[data-revocar]');
             if (rev) this.revocar(Number(rev.dataset.revocar));
         });
@@ -80,7 +82,10 @@ const SGR_Orquestador = {
                 <td><span class="badge ${clase[e.estado] || 'badge-info'}">${this.esc(e.estado === 'VIGENTE' ? 'Vigente' : e.estado === 'VENCIDO' ? 'Vencido' : 'Revocado')}</span>${e.conBorrador ? ' <span class="badge badge-info" title="Hay una orden o proveedor a medio armar">Borrador</span>' : ''}</td>
                 <td><small>${this.esc(this.fmt(e.creado))}</small></td><td><small>${this.esc(this.fmt(e.expira))}</small></td>
                 <td><small>${this.esc(this.fmt(e.ultimoUso))}</small></td><td class="text-right">${this.esc(e.usos)}</td>
-                <td>${e.estado === 'VIGENTE' && this.can('DELETE') ? `<button class="btn btn-sm btn-danger" data-revocar="${Number(e.id)}">Revocar</button>` : ''}</td>
+                <td class="ped-botones">${e.estado === 'VIGENTE' ? (e.puedeAbrir
+                    ? `<button class="btn btn-sm" data-abrir="${Number(e.id)}" title="Abrir el enlace en una pestaña nueva">${SGR.getIcon('external-link')} Abrir</button>`
+                    : '<small class="ped-ayuda" title="Se emitió antes de poder reabrirlo">No reabrible</small>') : ''}
+                    ${e.estado === 'VIGENTE' && this.can('DELETE') ? `<button class="btn btn-sm btn-danger" data-revocar="${Number(e.id)}">Revocar</button>` : ''}</td>
             </tr>`).join('') || '<tr><td colspan="8" class="text-center">Aún no hay enlaces. Genere el primero.</td></tr>';
     },
 
@@ -121,6 +126,20 @@ const SGR_Orquestador = {
             try { await navigator.clipboard.writeText(u.value); SGR.toast('Enlace copiado.', 'success'); } catch { document.execCommand('copy'); }
         });
         this.cargar();
+    },
+
+    /** Abre el enlace en otra pestaña si sigue vivo. La pestaña se abre al instante (antes de consultar) para que el navegador no la bloquee. */
+    async abrir(id) {
+        const w = window.open('', '_blank');
+        const r = await SGR.api('/api/orquestador/abrir?id=' + encodeURIComponent(id));
+        if (r && r.success && r.data && r.data.url) {
+            if (w) { w.opener = null; w.location.href = r.data.url; }
+            else window.location.href = r.data.url;
+            return;
+        }
+        if (w) w.close();
+        SGR.toast((r && r.message) || 'No se pudo abrir el enlace.', 'error');
+        this.cargar();   // si venció o se revocó, la lista debe reflejarlo
     },
 
     async revocar(id) {

@@ -19,12 +19,13 @@ class OrquestadorModel
         $this->db = Database::getInstance();
     }
 
-    public function crearEnlace(string $idUsuario, ?string $etiqueta, string $tokenHash, string $expiraEn, ?string $idEmisor): int
+    public function crearEnlace(string $idUsuario, ?string $etiqueta, string $tokenHash, string $expiraEn, ?string $idEmisor, ?string $tokenCifrado = null): int
     {
         return (int) $this->db->insert('prc.OrquestadorEnlaces', [
             'IdUsuario'       => $idUsuario,
             'Etiqueta'        => $etiqueta,
             'TokenHash'       => $tokenHash,
+            'TokenCifrado'    => $tokenCifrado,
             'ExpiraEn'        => $expiraEn,
             'IdUsuarioEmisor' => $idEmisor,
             'UsuarioCreacion' => $idEmisor ?? 'sistema',
@@ -78,6 +79,7 @@ class OrquestadorModel
         return $this->db->fetchAll(
             "SELECT TOP (100) e.IdOrquestadorEnlace, e.Etiqueta, e.ExpiraEn, e.RevocadoEn, e.UltimoUsoEn, e.Usos, e.FechaCreacion,
                     CASE WHEN e.EstadoJson IS NULL THEN 0 ELSE 1 END AS TieneBorrador,
+                    CASE WHEN e.TokenCifrado IS NULL THEN 0 ELSE 1 END AS PuedeAbrir,
                     COALESCE(NULLIF(LTRIM(RTRIM(CONCAT(up.Nombres, N' ', up.Apellidos))), N''), u.Email) AS Usuario,
                     CASE WHEN e.RevocadoEn IS NOT NULL THEN 'REVOCADO'
                          WHEN e.ExpiraEn <= SYSDATETIMEOFFSET() THEN 'VENCIDO' ELSE 'VIGENTE' END AS Estado
@@ -93,7 +95,8 @@ class OrquestadorModel
     public function enlace(int $id): ?array
     {
         return $this->db->fetchOne(
-            'SELECT IdOrquestadorEnlace, CONVERT(varchar(36), IdUsuario) AS IdUsuario, CONVERT(varchar(36), IdUsuarioEmisor) AS IdUsuarioEmisor, RevocadoEn
+            'SELECT IdOrquestadorEnlace, CONVERT(varchar(36), IdUsuario) AS IdUsuario, CONVERT(varchar(36), IdUsuarioEmisor) AS IdUsuarioEmisor, RevocadoEn, ExpiraEn, TokenCifrado,
+                    CASE WHEN RevocadoEn IS NULL AND ExpiraEn > SYSDATETIMEOFFSET() THEN 1 ELSE 0 END AS Vigente
              FROM prc.OrquestadorEnlaces WHERE IdOrquestadorEnlace = :id AND Activo = 1',
             [':id' => $id]
         );

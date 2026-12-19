@@ -657,6 +657,7 @@ const SGR_Pedidos = {
                     <select id="ped-oc-obra" class="form-control">${sel(c.obras, detalle ? detalle.obra.id : null, 'Seleccione...')}</select>
                     <div class="ped-obra-nueva"><input type="text" id="ped-oc-obra-nueva" class="form-control" maxlength="150" placeholder="o cree una obra nueva"><button type="button" class="btn btn-sm" id="ped-oc-obra-crear">Crear</button></div>
                     <small class="ped-ayuda" id="ped-oc-obra-hint"></small>
+                    <small class="ped-ayuda" id="ped-oc-ocupado" style="display:block"></small>
                 </div>
                 <div class="form-group"><label for="ped-oc-prov">Proveedor *</label>
                     <select id="ped-oc-prov" class="form-control">${sel(c.proveedores, detalle ? detalle.proveedor.id : null, 'Seleccione...')}</select>
@@ -692,8 +693,26 @@ const SGR_Pedidos = {
             const resp = document.getElementById('ped-oc-resp');
             if (aplicar && o && o.responsable && !resp.value.trim()) resp.value = o.responsable;
         };
-        document.getElementById('ped-oc-obra').addEventListener('change', () => pintarObra(!detalle));
+        // Recepciones ya reservadas en el día elegido (calendario de la obra): evita proponer una ventana que choca
+        const pintarOcupado = async () => {
+            const caja = document.getElementById('ped-oc-ocupado');
+            const idObra = Number(document.getElementById('ped-oc-obra').value);
+            const dia = (document.getElementById('ped-oc-desde').value || '').slice(0, 10);
+            if (!caja) return;
+            if (!idObra || !dia) { caja.textContent = ''; return; }
+            const r = await SGR.api('/api/obras/calendario?id=' + idObra + '&semana=' + dia + (detalle ? '&excepto=' + Number(detalle.id) : ''));
+            if (!document.getElementById('ped-oc-ocupado')) return;
+            if (!r || !r.success) { caja.textContent = ''; return; }
+            const del = r.data.reservas.filter(x => x.desde.slice(0, 10) === dia);
+            const cap = r.data.obra.capacidad;
+            caja.textContent = del.length
+                ? 'Ya reservado ese día: ' + del.map(x => x.desde.slice(11, 16) + '–' + x.hasta.slice(11, 16) + ' ' + x.numeroOC + ' (' + x.proveedor + ')').join('; ') + (cap ? '. La obra recibe ' + cap + ' a la vez.' : '.')
+                : (cap ? 'Sin recepciones reservadas ese día.' : '');
+        };
+        document.getElementById('ped-oc-obra').addEventListener('change', () => { pintarObra(!detalle); pintarOcupado(); });
+        document.getElementById('ped-oc-desde').addEventListener('change', pintarOcupado);
         pintarObra(false);
+        if (detalle) pintarOcupado();
         document.getElementById('ped-oc-prov-voz')?.addEventListener('click', () => this.abrirProveedorVoz({ desdeOc: true }));
         // Al elegir proveedor en una orden nueva se propone su condición de pago habitual (se puede cambiar)
         document.getElementById('ped-oc-prov').addEventListener('change', (ev) => {

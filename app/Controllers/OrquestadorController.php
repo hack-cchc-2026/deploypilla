@@ -39,6 +39,19 @@ class OrquestadorController extends BaseController
         $this->ejecutar(fn() => $this->response->success($this->service->listar($this->contexto())), __METHOD__);
     }
 
+    /** GET /api/orquestador/abrir?id=N → URL de un enlace que sigue vigente (solo quien lo emitió, el destinatario o un administrador) */
+    public function abrir(): void
+    {
+        $this->ejecutar(function () {
+            $id = $this->request->getQuery('id');
+            if (!is_string($id) || !ctype_digit($id) || (int) $id <= 0) {
+                throw new PedidosException("Falta el parámetro 'id'.", 422);
+            }
+            $this->response->setHeader('Cache-Control', 'no-store');
+            $this->response->success($this->service->abrir($this->contexto(), (int) $id));
+        }, __METHOD__);
+    }
+
     public function emitir(): void
     {
         $this->ejecutar(function () {

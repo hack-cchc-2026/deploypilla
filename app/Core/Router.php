@@ -184,6 +184,7 @@ class Router
         $this->addRoute('GET', '/api/orquestador', 'App\\Controllers\\OrquestadorController', 'index');
         $this->addRoute('DELETE', '/api/orquestador', 'App\\Controllers\\OrquestadorController', 'revocar');
         $this->addRoute('POST', '/api/orquestador/enlace', 'App\\Controllers\\OrquestadorController', 'emitir');
+        $this->addRoute('GET', '/api/orquestador/abrir', 'App\\Controllers\\OrquestadorController', 'abrir');
         $this->addRoute('GET', '/c/{token}', 'App\\Controllers\\OrquestadorController', 'pagina');
         $this->addRoute('POST', '/api/orquestador/estado', 'App\\Controllers\\OrquestadorController', 'estado');
         $this->addRoute('POST', '/api/orquestador/chat', 'App\\Controllers\\OrquestadorController', 'chat');
@@ -199,6 +200,7 @@ class Router
 
         // Obras y sus ventanas de entrega. Protegidas por RBAC sobre /obras
         $this->addRoute('GET', '/api/obras', 'App\\Controllers\\ObrasController', 'index');
+        $this->addRoute('GET', '/api/obras/calendario', 'App\\Controllers\\ObrasController', 'calendario');
         $this->addRoute('POST', '/api/obras', 'App\\Controllers\\ObrasController', 'crear');
         $this->addRoute('PUT', '/api/obras', 'App\\Controllers\\ObrasController', 'actualizar');
         $this->addRoute('DELETE', '/api/obras', 'App\\Controllers\\ObrasController', 'baja');

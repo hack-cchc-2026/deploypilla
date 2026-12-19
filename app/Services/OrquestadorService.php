@@ -75,6 +75,7 @@ class OrquestadorService
                 'ultimoUso'   => PedidosService::iso($e['UltimoUsoEn']),
                 'usos'        => (int) $e['Usos'],
                 'conBorrador' => (bool) $e['TieneBorrador'],
+                'puedeAbrir'  => (bool) $e['PuedeAbrir'] && $e['Estado'] === 'VIGENTE',
             ], $filas),
             'puedeParaOtros' => $ctx['esAdmin'],
             'destinatarios'  => $destinatarios,
@@ -105,13 +106,77 @@ class OrquestadorService
         $token = bin2hex(random_bytes(32));
         $horas = (int) $this->pedidos->config()['orquestador_horas'];
         $expira = (new \DateTimeImmutable('now'))->modify("+{$horas} hours");
-        $id = $this->model->crearEnlace($destino, $etiqueta !== '' ? $etiqueta : null, hash('sha256', $token), $expira->format('c'), $ctx['idUsuario']);
+        $id = $this->model->crearEnlace($destino, $etiqueta !== '' ? $etiqueta : null, hash('sha256', $token), $expira->format('c'), $ctx['idUsuario'], self::cifrar($token));
 
         Audit::log('ORQUESTADOR_ENLACE_EMITIDO', 'OrquestadorEnlace', (string) $id, ['destinatario' => $destino, 'horas' => $horas], null, $ctx['idUsuario']);
         return [
             'id' => $id, 'url' => EnlacesService::urlBase() . '/c/' . $token, 'expiraEn' => $expira->format('c'),
             'horas' => $horas, 'destinatario' => $this->pedidos->model()->nombreUsuario($destino),
         ];
+    }
+
+    // ---- Reabrir un enlace vigente (el token se guarda cifrado; la validación sigue usando solo el hash) ----
+
+    private static function clave(): string
+    {
+        $cfg = require BASE_PATH . '/config/app.php';
+        $secreto = (string) ($cfg['security']['token_secret'] ?? '');
+        if ($secreto === '') {
+            throw new \RuntimeException('TOKEN_SECRET no disponible.');
+        }
+        return hash('sha256', $secreto . '|orquestador-enlace', true);
+    }
+
+    /** AES-256-GCM: base64(iv ‖ tag ‖ cifrado). Devuelve null si no se pudo cifrar (el enlace funciona igual, sin botón Abrir). */
+    private static function cifrar(string $token): ?string
+    {
+        try {
+            $iv = random_bytes(12);
+            $tag = '';
+            $c = openssl_encrypt($token, 'aes-256-gcm', self::clave(), OPENSSL_RAW_DATA, $iv, $tag);
+            return $c === false ? null : base64_encode($iv . $tag . $c);
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private static function descifrar(?string $valor): ?string
+    {
+        if ($valor === null || $valor === '') {
+            return null;
+        }
+        $b = base64_decode($valor, true);
+        if ($b === false || strlen($b) < 29) {
+            return null;
+        }
+        try {
+            $t = openssl_decrypt(substr($b, 28), 'aes-256-gcm', self::clave(), OPENSSL_RAW_DATA, substr($b, 0, 12), substr($b, 12, 16));
+        } catch (\Throwable) {
+            return null;
+        }
+        return $t !== false && preg_match('/^[a-f0-9]{64}$/', $t) ? $t : null;
+    }
+
+    /** URL de un enlace que sigue vigente, para abrirlo desde la pantalla de gestión. */
+    public function abrir(array $ctx, int $id): array
+    {
+        $e = $this->model->enlace($id);
+        if (!$e || !$this->puedeUsar($ctx)) {
+            throw new PedidosException('Enlace no encontrado.', 404);
+        }
+        $esMio = strcasecmp((string) $e['IdUsuario'], $ctx['idUsuario']) === 0 || strcasecmp((string) $e['IdUsuarioEmisor'], $ctx['idUsuario']) === 0;
+        if (!$ctx['esAdmin'] && !$esMio) {
+            throw new PedidosException('Enlace no encontrado.', 404);
+        }
+        if (!(int) $e['Vigente']) {
+            throw new PedidosException('Este enlace ya no está vigente (venció o fue revocado). Genere uno nuevo.', 410);
+        }
+        $token = self::descifrar($e['TokenCifrado']);
+        if ($token === null) {
+            throw new PedidosException('Este enlace se emitió antes de poder reabrirlo. Genere uno nuevo.', 409);
+        }
+        Audit::log('ORQUESTADOR_ENLACE_ABIERTO', 'OrquestadorEnlace', (string) $id, null, null, $ctx['idUsuario']);
+        return ['url' => EnlacesService::urlBase() . '/c/' . $token, 'expiraEn' => PedidosService::iso($e['ExpiraEn'])];
     }
 
     public function revocar(array $ctx, int $id): void
@@ -162,6 +227,7 @@ class OrquestadorService
         ], is_array($e['oc'] ?? null) ? $e['oc'] : []);
         $e['proveedorNuevo'] = array_merge(self::provVacio(), is_array($e['proveedorNuevo'] ?? null) ? $e['proveedorNuevo'] : []);
         $e['pendiente'] = $e['pendiente'] ?? null;
+        $e['editando'] = is_array($e['editando'] ?? null) ? $e['editando'] : null;   // orden existente que se está corrigiendo
         $e['ultimaOc'] = $e['ultimaOc'] ?? null;
         $e['ultimaPregunta'] = $e['ultimaPregunta'] ?? null;
         return $e;
@@ -183,7 +249,7 @@ class OrquestadorService
             'vozModelo'    => (new VozService())->habilitado(),
             'borrador'     => $this->resumenBorrador($r['estado'], $ev),
             'pendiente'    => $this->pendienteVista($r['estado']),
-            'saludo'       => 'Hola. Puedo ingresar una orden de compra, registrar un proveedor si no existe, y decirle en qué estado está cualquier orden y a qué proveedor está asignada. ¿Qué necesita?',
+            'saludo'       => 'Hola. Puedo ingresar una orden de compra, corregir y reenviar una devuelta por el aprobador, registrar un proveedor si no existe, y decirle en qué estado está cualquier orden y a qué proveedor está asignada. ¿Qué necesita?',
         ];
     }
 
@@ -231,8 +297,22 @@ class OrquestadorService
 
         switch ($intencion) {
             case 'crear_oc':
+                // Si dice el número de una orden que ya existe, no es una orden nueva: es corregir esa
+                $num = is_string($oc['numeroOC'] ?? null) ? trim($oc['numeroOC']) : '';
+                if (!$estado['editando'] && $num !== '' && $this->model->ordenPorNumero($num)) {
+                    return $this->cargarParaEditar($r, $estado, $num, $oc, $prov);
+                }
                 $this->mezclarOc($estado, $oc, $prov);
                 return $this->avanzarOc($r, $estado);
+
+            case 'modificar_oc':
+                $numero = $ref !== '' ? $ref : (is_string($oc['numeroOC'] ?? null) ? trim($oc['numeroOC']) : '');
+                if ($numero === '' && !empty($estado['editando']['numero'])) {
+                    $numero = $estado['editando']['numero'];
+                } elseif ($numero === '' && !empty($estado['ultimaOc']['numero'])) {
+                    $numero = $estado['ultimaOc']['numero'];
+                }
+                return $this->cargarParaEditar($r, $estado, $numero, $oc, $prov);
 
             case 'crear_proveedor':
                 $this->mezclarProveedor($estado, $prov, $oc);
@@ -256,12 +336,23 @@ class OrquestadorService
                 return $this->responder($r, $estado, 'consulta', $this->listarOrdenes($ctx, $nombre));
 
             case 'enviar_aprobacion':
-                return $this->prepararAprobacion($r, $estado, $ref !== '' ? $ref : (string) ($oc['numeroOC'] ?? ''));
+                $numero = $ref !== '' ? $ref : (string) ($oc['numeroOC'] ?? '');
+                // "Vuelvo a enviar la OC-17, ahora la ventana es el 24": trae cambios, así que primero se corrige y después se reenvía
+                if (self::traeCambios($oc)) {
+                    $num = $numero !== '' ? $numero : (string) ($estado['editando']['numero'] ?? $estado['ultimaOc']['numero'] ?? '');
+                    if ($num !== '') {
+                        return $this->cargarParaEditar($r, $estado, $num, $oc, $prov);
+                    }
+                }
+                return $this->prepararAprobacion($r, $estado, $numero);
 
             case 'cancelar':
                 return $this->cancelar($r, $estado);
 
             case 'confirmar':
+                if (!$estado['pendiente'] && $estado['editando']) {
+                    return $this->avanzarOc($r, $estado);   // "listo" sobre una orden que se está corrigiendo: pasar a guardarla
+                }
                 return $estado['pendiente'] ? $this->confirmar($r, $estado)
                     : $this->responder($r, $estado, 'info', 'No hay nada pendiente de confirmar.');
 
@@ -358,13 +449,13 @@ Obras existentes: {$obrasJson}
 Proveedores existentes: {$provsJson}
 
 Formato exacto de la respuesta:
-{"intencion": "crear_oc" | "crear_proveedor" | "consultar_oc" | "consultar_proveedor" | "consultar_obra" | "listar_ordenes" | "enviar_aprobacion" | "confirmar" | "cancelar" | "otra",
+{"intencion": "crear_oc" | "modificar_oc" | "crear_proveedor" | "consultar_oc" | "consultar_proveedor" | "consultar_obra" | "listar_ordenes" | "enviar_aprobacion" | "confirmar" | "cancelar" | "otra",
  "oc": {"numeroOC": string|null, "obra": string|null, "proveedor": string|null, "ventanaDesde": "AAAA-MM-DDTHH:MM"|null, "ventanaHasta": "AAAA-MM-DDTHH:MM"|null, "responsableRecepcion": string|null, "plazoPagoDias": número|null, "observaciones": string|null, "items": [{"sku": string|null, "descripcion": string, "cantidad": número}]},
  "proveedor": {"organizacion": string|null, "nombre": string|null, "email": string|null, "telefono": string|null, "rubro": string|null, "rut": string|null, "condicionPagoDias": número|null, "plazoEntregaDias": número|null},
  "referencia": string|null}
 
 Reglas:
-- intencion: "crear_oc" si quiere ingresar, crear o continuar armando una orden de compra (también si responde con datos que la orden necesitaba: la obra, el proveedor, fechas, cantidades, plazo, responsable). "crear_proveedor" si quiere registrar o dar de alta un proveedor. "consultar_oc" si pregunta por el estado de una orden o si está asignada a un proveedor. "consultar_proveedor" si pregunta si existe un proveedor o por sus datos. "consultar_obra" si pregunta por una obra, sus horarios de recepción o cuándo se puede entregar en ella (el nombre va en "referencia"). "listar_ordenes" si pide ver las órdenes de un proveedor o las que están activas o atrasadas. "enviar_aprobacion" si pide mandar una orden a aprobación. "confirmar"/"cancelar" si responde sí o no a una confirmación. "otra" si no corresponde.
+- intencion: "crear_oc" si quiere ingresar, crear o continuar armando una orden de compra (también si responde con datos que la orden necesitaba: la obra, el proveedor, fechas, cantidades, plazo, responsable). "crear_proveedor" si quiere registrar o dar de alta un proveedor. "consultar_oc" si pregunta por el estado de una orden o si está asignada a un proveedor. "consultar_proveedor" si pregunta si existe un proveedor o por sus datos. "modificar_oc" si quiere corregir, editar, cambiar, iterar o reenviar una orden que YA EXISTE (el número va en "referencia" y SOLO los cambios en "oc"; típico de una orden devuelta por el aprobador). "consultar_obra" si pregunta por una obra, sus horarios de recepción o cuándo se puede entregar en ella (el nombre va en "referencia"). "listar_ordenes" si pide ver las órdenes de un proveedor o las que están activas o atrasadas. "enviar_aprobacion" si pide mandar o reenviar una orden a aprobación tal como está. Si al pedir reenviarla también dice qué cambiar (fechas, cantidades, quién recibe…), usa "modificar_oc" con esos cambios en "oc". "confirmar"/"cancelar" si responde sí o no a una confirmación. "otra" si no corresponde.
 - Devuelve en "oc" y "proveedor" SOLO lo que dice este mensaje; no repitas lo que ya está en el borrador. Lo que no se menciona va en null (items en []).
 - obra: el lugar de destino de la entrega ("en la obra Torre Norte", "para la obra X"). proveedor: la empresa a la que se le compra ("para Constructora Andes", "al proveedor X", "a Ferretería Sur"). No los confundas. Usa el nombre tal como lo dice la persona; si coincide con uno existente, escríbelo igual que en la lista.
 - ventanaDesde/ventanaHasta: la ventana de entrega. Calcula la fecha exacta desde la fecha actual ("mañana entre las 9 y las 13" son dos fechas de mañana). Hora de Chile, sin zona.
@@ -380,6 +471,8 @@ Mensaje: Quiero ingresar una orden para Ferretería Sur en la obra Edificio Cent
 {"intencion":"crear_oc","oc":{"numeroOC":null,"obra":"Edificio Centro","proveedor":"Ferretería Sur","ventanaDesde":null,"ventanaHasta":null,"responsableRecepcion":null,"plazoPagoDias":null,"observaciones":null,"items":[]},"proveedor":{"organizacion":null,"nombre":null,"email":null},"referencia":null}
 Mensaje: 200 sacos de cemento y 50 fierros de 8 mm
 {"intencion":"crear_oc","oc":{"numeroOC":null,"obra":null,"proveedor":null,"ventanaDesde":null,"ventanaHasta":null,"responsableRecepcion":null,"plazoPagoDias":null,"observaciones":null,"items":[{"sku":null,"descripcion":"sacos de cemento","cantidad":200},{"sku":null,"descripcion":"fierros de 8 mm","cantidad":50}]},"proveedor":{"organizacion":null,"nombre":null,"email":null},"referencia":null}
+Mensaje: Corrige la OC-2026-00017, cambia la ventana a mañana de 9 a 12
+{"intencion":"modificar_oc","oc":{"numeroOC":null,"obra":null,"proveedor":null,"ventanaDesde":"AAAA-MM-DDT09:00","ventanaHasta":"AAAA-MM-DDT12:00","responsableRecepcion":null,"plazoPagoDias":null,"observaciones":null,"items":[]},"proveedor":{"organizacion":null,"nombre":null,"email":null,"telefono":null,"rubro":null,"rut":null,"condicionPagoDias":null,"plazoEntregaDias":null},"referencia":"OC-2026-00017"}
 Mensaje: ¿La OC-2026-00012 está asignada a Constructora Andes?
 {"intencion":"consultar_oc","oc":{"numeroOC":null,"obra":null,"proveedor":"Constructora Andes","ventanaDesde":null,"ventanaHasta":null,"responsableRecepcion":null,"plazoPagoDias":null,"observaciones":null,"items":[]},"proveedor":{"organizacion":null,"nombre":null,"email":null},"referencia":"OC-2026-00012"}
 
@@ -485,6 +578,9 @@ TXT;
     {
         $estado['activo'] = 'oc';
         foreach (['numeroOC', 'obra', 'proveedor', 'responsableRecepcion', 'observaciones'] as $k) {
+            if ($k === 'numeroOC' && !empty($estado['editando'])) {
+                continue;   // se corrige una orden existente: conserva su número
+            }
             $v = self::txt($oc[$k] ?? null, $k === 'observaciones' ? 1000 : 150);
             if ($v !== null && in_array($k, ['obra', 'proveedor'], true)) {
                 $v = self::limpiarNombre($v);
@@ -718,9 +814,12 @@ TXT;
             $faltan[] = 'una ventana de entrega futura';
         }
         if ($desde && $hasta && $hasta > $desde && $hasta > new \DateTimeImmutable('now') && $plan['idObra']) {
-            $motivo = (new ObrasService())->validarVentana($plan['idObra'], $desde, $hasta);
+            $obrasSrv = new ObrasService();
+            $motivo = $obrasSrv->validarVentana($plan['idObra'], $desde, $hasta);
             if ($motivo !== null) {
                 $faltan[] = 'una ventana de entrega dentro del horario de la obra (' . $horariosObra . ')';
+            } elseif (($choque = $obrasSrv->validarReserva($plan['idObra'], $desde, $hasta, $estado['editando']['id'] ?? null)) !== null) {
+                $faltan[] = 'otra ventana de entrega, porque la pedida no está libre. ' . rtrim($choque['mensaje'], '.');
             }
         }
         if ($oc['responsableRecepcion'] === null && $obraFila && !empty($obraFila['ResponsableRecepcion'])) {
@@ -799,12 +898,12 @@ TXT;
         $oc = $estado['oc'];
         $ventana = ($oc['ventanaDesde'] && $oc['ventanaHasta']) ? self::fechaCorta($oc['ventanaDesde']) . ' → ' . self::fechaCorta($oc['ventanaHasta']) : null;
         return [
-            'tipo' => 'oc', 'titulo' => 'Orden de compra en armado',
+            'tipo' => 'oc', 'titulo' => !empty($estado['editando']) ? 'Corrigiendo la orden ' . $estado['editando']['numero'] : 'Orden de compra en armado',
             'campos' => [
                 ['Obra', $oc['obra']], ['Proveedor', $oc['proveedor'] ?? $estado['proveedorNuevo']['organizacion']],
                 ['Ventana de entrega', $ventana], ['Recibe en obra', $ev['plan']['responsableRecepcion'] . ($oc['responsableRecepcion'] === null && $ev['plan']['responsableRecepcion'] !== null ? ' (habitual de la obra)' : '')],
                 ['Plazo de pago', $ev['plan']['plazoPagoDias'] !== null ? $ev['plan']['plazoPagoDias'] . ' días' . ($oc['plazoPagoDias'] === null ? ' (habitual del proveedor)' : '') : null],
-                ['N° de orden', $oc['numeroOC'] ?? 'se genera solo'],
+                ['N° de orden', $estado['editando']['numero'] ?? $oc['numeroOC'] ?? 'se genera solo'],
             ],
             'items' => array_map(fn($i) => ['sku' => $i['sku'], 'descripcion' => $i['descripcion'], 'cantidad' => $i['cantidad']], $oc['items']),
             'faltan' => $ev['faltan'], 'avisos' => $ev['avisos'],
@@ -818,7 +917,7 @@ TXT;
             return null;
         }
         return ['tipo' => $p['tipo'], 'etiqueta' => [
-            'CREAR_OC' => 'Ingresar la orden de compra', 'CREAR_PROVEEDOR' => 'Registrar el proveedor', 'ENVIAR_APROBACION' => 'Enviar la orden a aprobación',
+            'CREAR_OC' => 'Ingresar la orden de compra', 'ACTUALIZAR_OC' => 'Guardar los cambios de la orden', 'CREAR_PROVEEDOR' => 'Registrar el proveedor', 'ENVIAR_APROBACION' => 'Enviar la orden a aprobación',
         ][$p['tipo']] ?? 'Confirmar'];
     }
 
@@ -842,16 +941,17 @@ TXT;
             }
             return $this->responder($r, $estado, 'pregunta', $txt);
         }
-        $estado['pendiente'] = ['tipo' => 'CREAR_OC'];
+        $edita = !empty($estado['editando']);
+        $estado['pendiente'] = ['tipo' => $edita ? 'ACTUALIZAR_OC' : 'CREAR_OC'];
         $oc = $estado['oc'];
         $nombre = $oc['proveedor'] ?? $estado['proveedorNuevo']['organizacion'];
-        $txt = 'La orden está completa: ' . count($oc['items']) . ' producto(s) para ' . $nombre . ', obra ' . $oc['obra']
+        $txt = ($edita ? 'La orden ' . $estado['editando']['numero'] . ' quedaría así: ' : 'La orden está completa: ') . count($oc['items']) . ' producto(s) para ' . $nombre . ', obra ' . $oc['obra']
             . ', ventana del ' . self::fechaCorta($oc['ventanaDesde']) . ' al ' . self::fechaCorta($oc['ventanaHasta']) . ', recibe ' . $ev['plan']['responsableRecepcion']
             . ', pago a ' . $ev['plan']['plazoPagoDias'] . ' días.';
         foreach ($ev['avisos'] as $a) {
             $txt .= ' ' . $a;
         }
-        return $this->responder($r, $estado, 'confirmar', $txt . ' ¿Confirma que la ingrese?');
+        return $this->responder($r, $estado, 'confirmar', $txt . ($edita ? ' ¿Confirma que guarde los cambios?' : ' ¿Confirma que la ingrese?'));
     }
 
     private function avanzarProveedor(array $r, array $estado): array
@@ -905,8 +1005,10 @@ TXT;
         if (!$puede) {
             return $this->responder($r, $estado, 'info', 'La orden ' . $p['NumeroOC'] . ' está en «' . PedidosService::etiquetaEstado($p['EstadoActual']) . '» y no se puede enviar a aprobación desde ahí.');
         }
-        $estado['pendiente'] = ['tipo' => 'ENVIAR_APROBACION', 'idOc' => $id, 'numero' => $p['NumeroOC']];
-        return $this->responder($r, $estado, 'confirmar', 'Voy a enviar la orden ' . $p['NumeroOC'] . ' a aprobación. ¿Confirma?');
+        $devuelta = $p['EstadoActual'] === 'DEVUELTA_EMISOR';
+        $estado['pendiente'] = ['tipo' => 'ENVIAR_APROBACION', 'idOc' => $id, 'numero' => $p['NumeroOC']]
+            + ($devuelta ? ['observaciones' => 'Orden reenviada desde el orquestador sin cambios en los datos.'] : []);
+        return $this->responder($r, $estado, 'confirmar', 'Voy a ' . ($devuelta ? 'reenviar' : 'enviar') . ' la orden ' . $p['NumeroOC'] . ' a aprobación. ¿Confirma?');
     }
 
     // ========================================================
@@ -919,6 +1021,7 @@ TXT;
         $estado['proveedorNuevo'] = self::provVacio();
         $estado['pendiente'] = null;
         $estado['activo'] = null;
+        $estado['editando'] = null;
         return $this->responder($r, $estado, 'info', 'Listo, no registré nada y dejé el borrador en blanco. ¿Qué necesita ahora?');
     }
 
@@ -930,6 +1033,8 @@ TXT;
             switch ($pend['tipo']) {
                 case 'CREAR_OC':
                     return $this->ejecutarCrearOc($r, $estado);
+                case 'ACTUALIZAR_OC':
+                    return $this->ejecutarActualizarOc($r, $estado);
                 case 'CREAR_PROVEEDOR':
                     $p = $estado['proveedorNuevo'];
                     $res = (new ProveedoresService($this->pedidos))->crear($ctx, $p + ['crearAcceso' => false]);
@@ -939,8 +1044,11 @@ TXT;
                     $estado['activo'] = null;
                     return $this->responder($r, $estado, 'listo', 'Listo: registré al proveedor ' . ($p['organizacion'] ?? $p['nombre']) . '. ¿Quiere ingresarle una orden de compra?');
                 case 'ENVIAR_APROBACION':
-                    $res = $this->pedidos->transicionar($ctx, (int) $pend['idOc'], ['estadoNuevo' => 'PENDIENTE_APROBACION'], 'ENLACE');
+                    $res = $this->pedidos->transicionar($ctx, (int) $pend['idOc'], ['estadoNuevo' => 'PENDIENTE_APROBACION'] + (!empty($pend['observaciones']) ? ['observaciones' => $pend['observaciones']] : []), 'ENLACE');
                     $estado['pendiente'] = null;
+                    $estado['editando'] = null;
+                    $estado['oc'] = $this->estadoInicial([])['oc'];
+                    $estado['activo'] = null;
                     return $this->responder($r, $estado, 'listo', 'Listo: la orden ' . $res['numeroOC'] . ' quedó pendiente de aprobación. Le avisaré el estado cuando lo pregunte.');
             }
         } catch (PedidosException $e) {
@@ -949,6 +1057,145 @@ TXT;
         }
         $estado['pendiente'] = null;
         return $this->responder($r, $estado, 'info', 'No había nada que confirmar.');
+    }
+
+    /** Resuelve (creando si hace falta) la obra y el proveedor del plan y arma los datos de la orden. Va dentro de una transacción. */
+    private function datosOrden(array $ctx, array $oc, array $plan): array
+    {
+        $idObra = $plan['idObra'];
+        if ($idObra === null) {
+            $idObra = (int) $this->pedidos->crearObra($ctx, ['nombre' => $plan['crearObra']])['id'];
+        }
+        $idProv = $plan['idProveedor'];
+        if ($idProv === null) {
+            $idProv = (int) (new ProveedoresService($this->pedidos))->crear($ctx, $plan['crearProveedor'] + ['crearAcceso' => false])['idContacto'];
+        }
+        return [
+            'idObra' => $idObra, 'idProveedor' => $idProv, 'ventanaDesde' => $oc['ventanaDesde'], 'ventanaHasta' => $oc['ventanaHasta'],
+            'responsableRecepcion' => $plan['responsableRecepcion'], 'plazoPagoDias' => $plan['plazoPagoDias'],
+            'observaciones' => $oc['observaciones'], 'items' => $oc['items'],
+        ];
+    }
+
+    /** ¿El mensaje trae datos de la orden para cambiar (sin contar su número)? */
+    private static function traeCambios(array $oc): bool
+    {
+        foreach (['obra', 'proveedor', 'ventanaDesde', 'ventanaHasta', 'responsableRecepcion', 'plazoPagoDias', 'observaciones'] as $k) {
+            if (isset($oc[$k]) && $oc[$k] !== null && $oc[$k] !== '') {
+                return true;
+            }
+        }
+        return !empty($oc['items']);
+    }
+
+    /** Resumen comparable de una orden (para saber qué cambió al corregirla). */
+    private static function huella(array $oc): array
+    {
+        $items = array_map(fn($i) => self::norm((string) $i['descripcion']) . ' x' . rtrim(rtrim(number_format((float) $i['cantidad'], 2, '.', ''), '0'), '.'), $oc['items'] ?? []);
+        sort($items);
+        return [
+            'obra' => self::norm((string) $oc['obra']), 'proveedor' => self::norm((string) $oc['proveedor']),
+            'ventana' => ($oc['ventanaDesde'] ?? '') . '|' . ($oc['ventanaHasta'] ?? ''), 'recibe' => self::norm((string) $oc['responsableRecepcion']),
+            'pago' => (string) ($oc['plazoPagoDias'] ?? ''), 'productos' => $items,
+        ];
+    }
+
+    /** Qué cambió respecto de la orden devuelta, en palabras (queda como comentario para el aprobador). */
+    private static function cambios(array $antes, array $despues): array
+    {
+        $etq = ['obra' => 'la obra', 'proveedor' => 'el proveedor', 'ventana' => 'la ventana de entrega', 'recibe' => 'quién recibe', 'pago' => 'el plazo de pago', 'productos' => 'los productos o cantidades'];
+        $l = [];
+        foreach ($etq as $k => $txt) {
+            if (($antes[$k] ?? null) !== ($despues[$k] ?? null)) {
+                $l[] = $txt;
+            }
+        }
+        return $l;
+    }
+
+    /** Carga una orden existente (borrador o devuelta por el aprobador) para corregirla y reenviarla; aplica los cambios dichos en el mismo mensaje. */
+    private function cargarParaEditar(array $r, array $estado, string $numero, array $oc, array $prov): array
+    {
+        $ctx = $r['ctx'];
+        $numero = trim($numero);
+        if ($numero === '') {
+            return $this->responder($r, $estado, 'info', 'Dígame el número de la orden que quiere corregir, por ejemplo OC-2026-00017.');
+        }
+        $f = $this->model->ordenPorNumero($numero);
+        if (!$f && preg_match('/\d{1,6}$/', $numero, $m)) {
+            $f = $this->model->ordenPorNumero(sprintf('OC-%s-%05d', date('Y'), (int) $m[0]));
+        }
+        $p = $f ? $this->pedidos->model()->pedido((int) $f['IdOrdenCompra']) : null;
+        if (!$p || !$this->pedidos->visible($ctx, $p)) {
+            return $this->responder($r, $estado, 'info', "No encuentro la orden «{$numero}».");
+        }
+        if (!in_array($p['EstadoActual'], ['BORRADOR', 'DEVUELTA_EMISOR'], true)) {
+            return $this->responder($r, $estado, 'info', 'La orden ' . $p['NumeroOC'] . ' está en «' . PedidosService::etiquetaEstado($p['EstadoActual'])
+                . '» y ya no se puede modificar: solo se corrigen las que están en borrador o devueltas por el aprobador.');
+        }
+        if (!$this->pedidos->puedeActuarComo($ctx, 'EMISOR', $p)) {
+            return $this->responder($r, $estado, 'info', 'Solo quien emitió la orden ' . $p['NumeroOC'] . ' puede corregirla.');
+        }
+        $d = $this->pedidos->detalle($ctx, (int) $p['IdOrdenCompra']);
+
+        $hora = fn(?string $iso) => $iso ? (new \DateTimeImmutable($iso))->setTimezone(new \DateTimeZone(self::TZ))->format('Y-m-d\TH:i') : null;
+        $estado['oc'] = $this->estadoInicial([])['oc'];
+        $estado['oc'] = array_merge($estado['oc'], [
+            'obra' => $d['obra']['nombre'], 'proveedor' => $d['proveedor']['organizacion'] ?: $d['proveedor']['nombre'],
+            'ventanaDesde' => $hora($d['ventanaDesde']), 'ventanaHasta' => $hora($d['ventanaHasta']),
+            'responsableRecepcion' => $d['responsableRecepcion'], 'plazoPagoDias' => (int) $d['plazoPagoDias'], 'observaciones' => $d['observaciones'],
+            'items' => array_map(fn($i) => ['sku' => $i['sku'], 'descripcion' => $i['descripcion'], 'cantidad' => $i['solicitada']], $d['items']),
+        ]);
+        $estado['proveedorNuevo'] = self::provVacio();
+        $estado['editando'] = ['id' => (int) $p['IdOrdenCompra'], 'numero' => $p['NumeroOC'], 'estado' => $p['EstadoActual'], 'original' => self::huella($estado['oc'])];
+        $estado['pendiente'] = null;
+        $estado['activo'] = 'oc';
+        $estado['ultimaOc'] = ['id' => (int) $p['IdOrdenCompra'], 'numero' => $p['NumeroOC']];
+
+        // Por qué la devolvió el aprobador
+        $motivo = '';
+        foreach (array_reverse($d['eventos']) as $e) {
+            if ($e['estadoNuevo'] === 'DEVUELTA_EMISOR') {
+                $motivo = ' Motivo de la devolución (' . $e['actor'] . '): «' . (trim((string) $e['observaciones']) !== '' ? $e['observaciones'] : 'sin comentario') . '».';
+                break;
+            }
+        }
+
+        // Cambios dichos en el mismo mensaje (por ejemplo: corrige la OC-17, ventana mañana de 9 a 12)
+        $oc['numeroOC'] = null;
+        if (self::traeCambios($oc)) {
+            $this->mezclarOc($estado, $oc, $prov);
+            return $this->avanzarOc($r, $estado);
+        }
+        return $this->responder($r, $estado, 'pregunta', 'Cargué la orden ' . $p['NumeroOC'] . ' (' . PedidosService::etiquetaEstado($p['EstadoActual']) . ').' . $motivo
+            . ' Dígame qué quiere cambiar (ventana de entrega, productos y cantidades, quién recibe, plazo de pago, proveedor u obra), o diga «reenviar» para mandarla a aprobación tal como está.');
+    }
+
+    /** Guarda los cambios de la orden que se está corrigiendo (misma validación que la aplicación) y ofrece reenviarla a aprobación. */
+    private function ejecutarActualizarOc(array $r, array $estado): array
+    {
+        $ctx = $r['ctx'];
+        $ed = $estado['editando'] ?? null;
+        $ev = $this->evaluarOc($ctx, $estado);
+        if (!$ed || !$ev['listo']) {
+            $estado['pendiente'] = null;
+            return $this->responder($r, $estado, 'pregunta', 'Antes de guardar me falta: ' . implode('; ', $ev['faltan']) . '.');
+        }
+        $oc = $estado['oc'];
+        $plan = $ev['plan'];
+        Database::getInstance()->transaction(function () use ($ctx, $ed, $oc, $plan) {
+            $this->pedidos->actualizar($ctx, (int) $ed['id'], $this->datosOrden($ctx, $oc, $plan));
+        });
+        Audit::log('ORQUESTADOR_OC_EDITADA', 'OrdenCompra', (string) $ed['id'], ['numeroOC' => $ed['numero']], null, $ctx['idUsuario']);
+        $estado['oc'] = $this->estadoInicial([])['oc'];
+        $estado['proveedorNuevo'] = self::provVacio();
+        $estado['activo'] = null;
+        $estado['editando'] = null;
+        $estado['ultimaOc'] = ['id' => (int) $ed['id'], 'numero' => $ed['numero']];
+        $cambios = self::cambios($ed['original'] ?? [], self::huella($oc));
+        $estado['pendiente'] = ['tipo' => 'ENVIAR_APROBACION', 'idOc' => (int) $ed['id'], 'numero' => $ed['numero'],
+            'observaciones' => 'Orden corregida desde el orquestador' . ($cambios ? ': se modificó ' . implode(', ', $cambios) . '.' : ' (sin cambios en los datos principales).')];
+        return $this->responder($r, $estado, 'confirmar', "Listo: guardé los cambios de la orden {$ed['numero']}" . ($cambios ? ' (cambió ' . implode(', ', $cambios) . ')' : '') . '. ¿La reenvío a aprobación?');
     }
 
     private function ejecutarCrearOc(array $r, array $estado): array
@@ -963,20 +1210,8 @@ TXT;
         $plan = $ev['plan'];
         $db = Database::getInstance();
         $res = $db->transaction(function () use ($ctx, $oc, $plan) {
-            $idObra = $plan['idObra'];
-            if ($idObra === null) {
-                $idObra = (int) $this->pedidos->crearObra($ctx, ['nombre' => $plan['crearObra']])['id'];
-            }
-            $idProv = $plan['idProveedor'];
-            if ($idProv === null) {
-                $cp = $plan['crearProveedor'];
-                $idProv = (int) (new ProveedoresService($this->pedidos))->crear($ctx, $cp + ['crearAcceso' => false])['idContacto'];
-            }
-            $d = [
-                'idObra' => $idObra, 'idProveedor' => $idProv, 'ventanaDesde' => $oc['ventanaDesde'], 'ventanaHasta' => $oc['ventanaHasta'],
-                'responsableRecepcion' => $plan['responsableRecepcion'], 'plazoPagoDias' => $plan['plazoPagoDias'],
-                'observaciones' => $oc['observaciones'], 'items' => $oc['items'],
-            ];
+            $d = $this->datosOrden($ctx, $oc, $plan);
+            $idProv = $d['idProveedor'];
             if ($oc['numeroOC'] !== null) {
                 $d['numeroOC'] = $oc['numeroOC'];
             }
@@ -1102,6 +1337,18 @@ TXT;
         $t .= $h !== '' ? ' recibe entregas: ' . $h . '.' : ' no tiene horarios de recepción definidos: se puede pedir cualquier ventana.';
         if (!empty($o['ResponsableRecepcion'])) {
             $t .= ' Recibe habitualmente ' . $o['ResponsableRecepcion'] . '.';
+        }
+        $cap = $obras->capacidadDe((int) $o['IdObra']);
+        if ($cap !== null) {
+            $t .= ' Atiende ' . ($cap === 1 ? 'una recepción a la vez' : "{$cap} recepciones a la vez") . ', sin choques.';
+            $prox = (new \App\Models\ObrasModel())->proximasReservas((int) $o['IdObra'], 3);
+            if ($prox) {
+                $t .= ' Próximas recepciones: ' . implode('; ', array_map(function ($r) {
+                    $i = (new \DateTimeImmutable((string) $r['VentanaDesde']))->setTimezone(new \DateTimeZone(self::TZ));
+                    $f = (new \DateTimeImmutable((string) $r['VentanaHasta']))->setTimezone(new \DateTimeZone(self::TZ));
+                    return $r['NumeroOC'] . ' el ' . ObrasService::diaHumano($i) . ' ' . $i->format('H:i') . '–' . $f->format('H:i');
+                }, $prox)) . '.';
+            }
         }
         $activas = (new \App\Models\ObrasModel())->ordenesActivas((int) $o['IdObra']);
         return $t . ($activas > 0 ? " Tiene {$activas} orden(es) en curso." : ' No tiene órdenes en curso.');

@@ -598,7 +598,7 @@ class PedidosService
     }
 
     /** Valida los datos de la OC (estándar mínimo del informe, cap. 19). @throws PedidosException */
-    private function validarDatosOc(array $in): array
+    private function validarDatosOc(array $in, ?int $exceptoOc = null): array
     {
         $err = [];
 
@@ -629,9 +629,13 @@ class PedidosService
                 $err['ventanaHasta'] = 'La ventana de entrega debe estar en el futuro.';
             } elseif ($idObra > 0 && !isset($err['idObra'])) {
                 // Si la obra define horarios de recepción, la ventana debe caber en uno de ellos
-                $motivo = (new ObrasService())->validarVentana($idObra, $desde, $hasta);
+                $obras = new ObrasService();
+                $motivo = $obras->validarVentana($idObra, $desde, $hasta);
                 if ($motivo !== null) {
                     $err['ventanaEntrega'] = $motivo;
+                } elseif (($choque = $obras->validarReserva($idObra, $desde, $hasta, $exceptoOc)) !== null) {
+                    // Otra orden ya ocupa ese espacio del calendario de la obra
+                    $err['ventanaEntrega'] = $choque['mensaje'];
                 }
             }
         }
@@ -712,6 +716,7 @@ class PedidosService
         $db = $this->model->db();
         $etiqueta = $ctx['idUsuario'];
         $resultado = $db->transaction(function () use ($d, $numero, $ctx, $etiqueta, $canal) {
+            (new ObrasService())->exigirLibre($d['idObra'], $d['ventanaDesde'], $d['ventanaHasta']);
             $d['numeroOC'] = $numero ?? $this->model->siguienteNumero();
             $id = $this->model->crear($d, $etiqueta);
             $this->model->reemplazarItems($id, $d['items'], $etiqueta);
@@ -732,9 +737,10 @@ class PedidosService
 
     public function actualizar(array $ctx, int $id, array $in): array
     {
-        $d = $this->validarDatosOc($in);
+        $d = $this->validarDatosOc($in, $id);
         $db = $this->model->db();
         $db->transaction(function () use ($ctx, $id, $d) {
+            (new ObrasService())->exigirLibre($d['idObra'], $d['ventanaDesde'], $d['ventanaHasta'], $id);
             $p = $this->model->pedido($id, true);
             if (!$p || !$this->visible($ctx, $p)) {
                 throw new PedidosException('Pedido no encontrado.', 404);

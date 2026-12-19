@@ -58,6 +58,10 @@ const SGR_Obras = {
             if (e.target.closest('[data-cerrar]') || e.target.classList.contains('modal-overlay')) { this.cerrar(); return; }
             const ver = e.target.closest('[data-ver]');
             if (ver) { this.abrirFicha(Number(ver.dataset.ver)); return; }
+            const cal = e.target.closest('[data-cal]');
+            if (cal) { this.abrirCalendario(Number(cal.dataset.cal), null); return; }
+            const nav = e.target.closest('[data-cal-nav]');
+            if (nav) { this.navegarCalendario(nav.dataset.calNav); return; }
             const edit = e.target.closest('[data-editar]');
             if (edit) { this.abrirFormulario(Number(edit.dataset.editar)); return; }
             const baja = e.target.closest('[data-baja]');
@@ -92,10 +96,12 @@ const SGR_Obras = {
             <tr>
                 <td><strong>${this.esc(o.nombre)}</strong>${o.direccion ? `<br><small>${this.esc(o.direccion)}</small>` : ''}</td>
                 <td>${this.esc(o.responsable || '—')}</td>
-                <td>${o.horarios ? `<small>${this.esc(o.horarios)}</small>` : '<span class="badge badge-info">Sin restricción</span>'}</td>
+                <td>${o.horarios ? `<small>${this.esc(o.horarios)}</small>` : '<span class="badge badge-info">Sin restricción</span>'}
+                    <br><small class="ped-ayuda">${o.capacidad ? 'Recibe ' + Number(o.capacidad) + ' a la vez, sin choques' : 'Sin control de choques'}</small></td>
                 <td class="text-right">${Number(o.ordenesActivas)} / ${Number(o.ordenesTotal)}</td>
                 <td class="ped-botones">
                     <button class="btn btn-sm" data-ver="${Number(o.id)}">Ver</button>
+                    <button class="btn btn-sm" data-cal="${Number(o.id)}">${SGR.getIcon('calendar-days')} Calendario</button>
                     ${this.can('PUT') ? `<button class="btn btn-sm" data-editar="${Number(o.id)}">Editar</button>` : ''}
                     ${this.can('DELETE') ? `<button class="btn btn-sm btn-danger" data-baja="${Number(o.id)}">Baja</button>` : ''}
                 </td>
@@ -124,7 +130,69 @@ const SGR_Obras = {
                 <tbody>${o.ordenes.map(x => `<tr><td>${this.esc(x.numeroOC)}</td><td>${this.esc(x.proveedor)}</td><td><small>${this.esc(fmt(x.ventanaDesde))} → ${this.esc(fmt(x.ventanaHasta))}</small></td><td>${this.esc(x.estadoEtiqueta)}</td></tr>`).join('')
                     || '<tr><td colspan="4" class="text-center">Todavía no tiene órdenes.</td></tr>'}</tbody>
             </table></div>
-            <div class="ped-botones" style="margin-top:12px">${this.can('PUT') ? `<button class="btn" data-editar="${Number(o.id)}">Editar</button>` : ''}<button class="btn" data-cerrar>Cerrar</button></div>`);
+            <div class="ped-botones" style="margin-top:12px"><button class="btn" data-cal="${Number(o.id)}">${SGR.getIcon('calendar-days')} Calendario</button>${this.can('PUT') ? `<button class="btn" data-editar="${Number(o.id)}">Editar</button>` : ''}<button class="btn" data-cerrar>Cerrar</button></div>`);
+    },
+
+    // ---- Calendario de recepciones ----
+    HORA_PX: 44,
+    sumarDias(ymd, n) { const d = new Date(ymd + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); },
+    mins(hhmm) { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; },
+
+    async abrirCalendario(id, semana) {
+        const q = '/api/obras/calendario?id=' + encodeURIComponent(id) + (semana ? '&semana=' + semana : '');
+        const r = await SGR.api(q);
+        if (!r || !r.success) { SGR.toast((r && r.message) || 'No se pudo abrir el calendario.', 'error'); return; }
+        this.est.cal = r.data;
+        this.pintarCalendario();
+    },
+
+    navegarCalendario(que) {
+        const c = this.est.cal; if (!c) return;
+        const hoy = new Date().toLocaleDateString('sv-SE');
+        const semana = que === 'hoy' ? hoy : this.sumarDias(c.semana.inicio, que === 'sig' ? 7 : -7);
+        this.abrirCalendario(c.obra.id, semana);
+    },
+
+    pintarCalendario() {
+        const c = this.est.cal, PX = this.HORA_PX;
+        const dias = [0, 1, 2, 3, 4, 5, 6].map(i => this.sumarDias(c.semana.inicio, i));
+        const nombres = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+        // Rango horario visible: lo que cubren los horarios y las reservas (por defecto 07–19)
+        let hIni = 7, hFin = 19;
+        c.ventanas.forEach(v => { hIni = Math.min(hIni, Math.floor(this.mins(v.desde) / 60)); hFin = Math.max(hFin, Math.ceil(this.mins(v.hasta) / 60)); });
+        c.reservas.forEach(x => { hIni = Math.min(hIni, Math.floor(this.mins(x.desde.slice(11, 16)) / 60)); hFin = Math.max(hFin, Math.ceil(this.mins(x.hasta.slice(11, 16)) / 60)); });
+        const alto = (hFin - hIni) * PX;
+        const hoy = new Date().toLocaleDateString('sv-SE');
+        const top = hhmm => (this.mins(hhmm) - hIni * 60) / 60 * PX;
+
+        const cols = dias.map((ymd, i) => {
+            const rec = c.ventanas.filter(v => v.dia === i + 1).map(v => `<div class="cal-rec" title="Recepción ${this.esc(v.desde)}–${this.esc(v.hasta)}" style="top:${top(v.desde)}px;height:${top(v.hasta) - top(v.desde)}px"></div>`).join('');
+            const del = c.reservas.filter(x => x.desde.slice(0, 10) === ymd).sort((a, b) => a.desde.localeCompare(b.desde));
+            const carriles = [];
+            const pos = del.map(x => {
+                const ini = x.desde.slice(11, 16), fin = x.hasta.slice(11, 16);
+                let k = carriles.findIndex(f => f <= ini);
+                if (k < 0) { k = carriles.length; carriles.push(fin); } else carriles[k] = fin;
+                return { x, ini, fin, k };
+            });
+            const n = Math.max(1, carriles.length);
+            const bloques = pos.map(p => `<div class="cal-res" title="${this.esc(p.x.numeroOC)} · ${this.esc(p.x.proveedor)} · ${this.esc(p.x.estado)} · ${p.ini}–${p.fin}" style="top:${top(p.ini)}px;height:${Math.max(18, top(p.fin) - top(p.ini))}px;left:${p.k * 100 / n}%;width:${100 / n}%"><b>${this.esc(p.x.numeroOC)}</b>${this.esc(p.x.proveedor)}<br>${p.ini}–${p.fin}</div>`).join('');
+            return `<div class="cal-dia" style="height:${alto}px;background-size:100% ${PX}px">${rec}${bloques}</div>`;
+        });
+        const cab = dias.map((ymd, i) => `<div class="cal-cab ${ymd === hoy ? 'hoy' : ''}">${nombres[i]}<small>${ymd.slice(8, 10)}/${ymd.slice(5, 7)}</small></div>`).join('');
+        const horas = Array.from({ length: hFin - hIni + 1 }, (_, i) => `<span style="top:${i * PX}px">${String(hIni + i).padStart(2, '0')}:00</span>`).join('');
+        const cap = c.obra.capacidad ? `Recibe ${Number(c.obra.capacidad)} a la vez: una orden no puede traslaparse con otras más allá de ese límite.` : 'Esta obra no controla choques (puede editarla para fijar una capacidad).';
+        this.abrirModal('Calendario de recepciones · ' + c.obra.nombre, `
+            <div class="cal-barra">
+                <button class="btn btn-sm" data-cal-nav="ant">‹ Semana anterior</button>
+                <button class="btn btn-sm" data-cal-nav="hoy">Hoy</button>
+                <strong>${this.esc(c.semana.inicio.split('-').reverse().join('/'))} – ${this.esc(c.semana.fin.split('-').reverse().join('/'))}</strong>
+                <button class="btn btn-sm" data-cal-nav="sig">Semana siguiente ›</button>
+            </div>
+            <div class="cal-leyenda"><span><i class="l-rec"></i>Horario de recepción</span><span><i class="l-res"></i>Recepción reservada por una orden</span><span>${this.esc(cap)}</span></div>
+            <div class="cal"><div class="cal-cab"></div>${cab}<div class="cal-horas" style="height:${alto}px">${horas}</div>${cols.join('')}</div>
+            ${c.reservas.length ? '' : '<div class="cal-vacio">No hay recepciones reservadas esta semana.</div>'}
+            <div class="ped-botones" style="margin-top:12px"><button class="btn" data-cerrar>Cerrar</button></div>`);
     },
 
     // ---- Alta / edición ----
@@ -138,7 +206,7 @@ const SGR_Obras = {
     },
 
     async abrirFormulario(id) {
-        let o = { nombre: '', direccion: '', responsable: '', ventanas: [] };
+        let o = { nombre: '', direccion: '', responsable: '', ventanas: [], capacidad: 1 };
         if (id) {
             const r = await SGR.api('/api/obras?id=' + encodeURIComponent(id));
             if (!r || !r.success) { SGR.toast((r && r.message) || 'No se pudo abrir la obra.', 'error'); return; }
@@ -152,6 +220,9 @@ const SGR_Obras = {
                 <div class="form-group"><label for="obr-resp">Responsable de recepción habitual</label><input id="obr-resp" class="form-control" maxlength="150" value="${v(o.responsable)}"></div>
             </div>
             <div class="form-group"><label for="obr-dir">Dirección</label><input id="obr-dir" class="form-control" maxlength="250" value="${v(o.direccion)}"></div>
+            <div class="form-group"><label for="obr-cap">Recepciones simultáneas (evita choques entre pedidos)</label>
+                <select id="obr-cap" class="form-control"><option value="">Sin control de choques</option>${[1, 2, 3, 4, 5, 6, 8, 10].map(n => `<option value="${n}" ${Number(o.capacidad) === n ? 'selected' : ''}>${n === 1 ? '1 (una recepción a la vez)' : n + ' a la vez'}</option>`).join('')}</select>
+                <small class="ped-ayuda">Cada orden reserva su ventana de entrega en el calendario de la obra; si ya hay tantas recepciones como esta capacidad, la nueva se rechaza y se propone el próximo espacio libre.</small></div>
             <div class="form-group"><label>Ventanas de entrega (cuándo recibe la obra)</label>
                 <p class="ped-ayuda">Si no agrega horarios, la obra acepta cualquier ventana de entrega.</p>
                 <div class="table-container"><table>
@@ -180,7 +251,7 @@ const SGR_Obras = {
             dia: Number(tr.querySelector('.obr-v-dia').value),
             desde: tr.querySelector('.obr-v-desde').value, hasta: tr.querySelector('.obr-v-hasta').value,
         }));
-        const body = { nombre: val('obr-nom'), responsable: val('obr-resp'), direccion: val('obr-dir'), ventanas };
+        const body = { nombre: val('obr-nom'), responsable: val('obr-resp'), direccion: val('obr-dir'), ventanas, capacidad: val('obr-cap') === '' ? null : Number(val('obr-cap')) };
         const id = this.est.editando;
         if (id) body.id = id;
         const btn = document.getElementById('obr-guardar');

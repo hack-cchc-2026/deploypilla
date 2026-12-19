@@ -51,3 +51,32 @@ El orquestador DEBE informar los horarios de la obra al pedir la ventana, volver
 
 ### Requirement: Auditoría
 Crear, editar y dar de baja una obra DEBE registrarse con `Audit::log` (`OBRA_CREADA`, `OBRA_EDITADA`, `OBRA_BAJA`).
+
+### Requirement: Calendario de recepciones por obra
+Cada obra DEBE tener un calendario semanal de recepciones donde se ven sus horarios de recepción y, sobre ellos, las ventanas reservadas por las órdenes (número, proveedor, estado). La obra PUEDE definir una capacidad de recepción (1 a 20 recepciones a la vez) o quedar sin control (valor de las obras existentes).
+
+#### Scenario: Ver el calendario
+- **DADO** una obra con órdenes agendadas
+- **CUANDO** un Comprador abre su calendario y cambia de semana
+- **ENTONCES** ve los horarios de recepción y las reservas de esa semana (en paralelo si la capacidad es mayor que 1); un Proveedor recibe 403
+
+### Requirement: Una orden reserva su ventana sin chocar con otras
+Toda orden de compra DEBE reservar su ventana de entrega en el calendario de su obra. Si la obra tiene capacidad definida y en algún instante de la ventana pedida ya hay tantas recepciones como la capacidad, el sistema DEBE rechazar la orden indicando con qué órdenes choca y DEBE proponer el próximo espacio libre de la misma duración dentro de los horarios de la obra. Reservan las órdenes no cerradas (incluido el borrador); no reservan las rechazadas ni las ya recibidas. Una orden que se edita NO choca consigo misma.
+
+#### Scenario: Choque con capacidad 1
+- **DADO** una obra que recibe una a la vez con una orden el lunes 09:00–11:00
+- **CUANDO** otra orden pide el lunes 10:00–12:00
+- **ENTONCES** el sistema responde 422 indicando el choque y proponiendo el lunes 11:00–13:00
+
+#### Scenario: Recepciones contiguas y capacidad mayor
+- **DADO** la misma obra
+- **CUANDO** otra orden pide el lunes 11:00–13:00 (contigua), o se sube la capacidad a 2 y se pide 10:00–12:00 sin que haya 2 a la vez
+- **ENTONCES** la orden se acepta
+
+#### Scenario: Dos compradores toman el mismo hueco a la vez
+- **DADO** un hueco libre y tres solicitudes simultáneas para ese mismo hueco
+- **CUANDO** se procesan
+- **ENTONCES** exactamente una se acepta y las demás se rechazan (la reserva se vuelve a comprobar dentro de la transacción con la obra bloqueada)
+
+### Requirement: Los agentes y el formulario respetan el calendario
+El orquestador NO DEBE ingresar una orden cuya ventana choca: DEBE pedir otra ventana informando el choque y el próximo espacio libre, y al consultar una obra DEBE informar su capacidad y próximas recepciones. El formulario de orden DEBE mostrar las recepciones ya reservadas del día elegido.
