@@ -10,7 +10,24 @@
 $mailUser = trim((string) getenv('MAIL_USER'));
 $mailPass = (string) getenv('MAIL_APP_PASSWORD');
 $tgToken  = trim((string) getenv('TELEGRAM_BOT_TOKEN'));
-$agenteKey = trim((string) getenv('ANTHROPIC_API_KEY'));
+
+// Agente de IA: Ollama (local) u OpenRouter, ambos por la API compatible con OpenAI.
+// Fail-closed: sin proveedor explícito y modelo, el agente no responde (y OpenRouter exige clave).
+$llmProveedor = strtolower(trim((string) getenv('LLM_PROVIDER')));
+$llmModelo    = trim((string) getenv('LLM_MODEL'));
+$llmClave     = trim((string) getenv('LLM_API_KEY'));
+$llmUrl       = trim((string) getenv('LLM_BASE_URL'));
+if ($llmUrl === '') {
+    $llmUrl = $llmProveedor === 'openrouter'
+        ? 'https://openrouter.ai/api/v1'
+        : 'http://host.docker.internal:11434/v1';
+}
+// Voz con un modelo de audio (OpenRouter): solo con clave y LLM_VOZ_MODEL; si no, la página usa la voz del navegador
+$vozModelo = trim((string) getenv('LLM_VOZ_MODEL'));
+$vozVoz    = preg_match('/^[a-z]{3,12}$/', (string) getenv('LLM_VOZ_VOZ')) ? (string) getenv('LLM_VOZ_VOZ') : 'alloy';
+$llmHabilitado = in_array($llmProveedor, ['ollama', 'openrouter'], true)
+    && $llmModelo !== ''
+    && ($llmProveedor !== 'openrouter' || $llmClave !== '');
 
 return [
     'email' => [
@@ -29,15 +46,23 @@ return [
         'token'      => $tgToken,
     ],
 
-    // Agente de IA del chat web (fail-closed: sin clave no responde nadie automáticamente)
+    // Agente de IA (chat web e interpretación de novedades de pedidos).
+    // Fail-closed: sin LLM_PROVIDER + LLM_MODEL (y clave en OpenRouter) no responde nadie automáticamente.
     'agente' => [
-        'habilitado'  => $agenteKey !== '',
-        'api_key'     => $agenteKey,
-        'modelo'      => getenv('AGENTE_MODELO') ?: 'claude-haiku-5-5',
-        'max_tokens'  => 600,
-        'timeout_seg' => 30,
+        'habilitado'  => $llmHabilitado,
+        'proveedor'   => $llmProveedor,
+        'base_url'    => $llmUrl,
+        'api_key'     => $llmProveedor === 'openrouter' ? $llmClave : '',
+        'modelo'      => $llmModelo,
+        'max_tokens'  => 700,
+        'timeout_seg' => max(10, (int) (getenv('LLM_TIMEOUT') ?: 120)),   // un modelo local puede tardar
         'contexto'    => 20,   // últimos mensajes que se envían como contexto
         'max_intentos' => 3,
+        'voz' => [
+            'habilitado' => $llmProveedor === 'openrouter' && $llmClave !== '' && $vozModelo !== '',
+            'modelo'     => $vozModelo,
+            'voz'        => $vozVoz,
+        ],
     ],
 
     'cola' => [

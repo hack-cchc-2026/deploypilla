@@ -69,6 +69,8 @@ class AuthController extends BaseController
                 'apellidos' => $user['apellidos'],
                 'rol'       => $user['rol'],
                 'avatarUrl' => $user['avatarUrl'] ?? null,
+                // El front fuerza el cambio de clave cuando es true (cuentas nuevas o restablecidas por un admin)
+                'debeCambiarPassword' => (bool) ($user['debeCambiarPassword'] ?? false),
             ],
             'token' => $token,
         ], 'Sesión iniciada correctamente.');
