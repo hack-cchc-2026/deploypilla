@@ -12,5 +12,6 @@ Todo requerimiento, diseño y tarea se asigna a uno de estos módulos. Si el mó
 | `auditoria` | Auditoría | `/auditoria` | `sis` | Implementado | [spec](specs/auditoria/spec.md) |
 | `mensajeria` | Mensajería (correo, Telegram, chat web, consultas de seguimiento y agente de IA) | `/mensajeria`, `/api/mensajeria/*` | `prc` | Implementado | [spec](specs/mensajeria/spec.md) |
 | `pedidos` | Pedidos (trazabilidad de órdenes de compra) | `/pedidos`, `/api/pedidos/*` | `prc` | Implementado | [spec](specs/pedidos/spec.md) |
+| `orquestador` | Orquestador (órdenes de compra por conversación desde un enlace) | `/orquestador`, `/c/{token}`, `/api/orquestador/*` | `prc` | Implementado | [spec](specs/orquestador/spec.md) |
 
 Estados: `Propuesto` → `En desarrollo` → `Implementado` → `Obsoleto`.

@@ -277,6 +277,7 @@ class Database
             'prc.PedidosTransiciones'       => 'IdPedidoTransicion',
             'prc.PedidosAlertas'            => 'IdPedidoAlerta',
             'prc.PedidosEnlaces'            => 'IdPedidoEnlace',
+            'prc.OrquestadorEnlaces'        => 'IdOrquestadorEnlace',
             'prc.ConsultasSeguimiento'     => 'IdConsulta',
         ];
 

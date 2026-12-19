@@ -170,7 +170,7 @@ TXT;
     }
 
     /** @return array{nombre:?string, organizacion:?string, email:?string, crearAcceso:bool, errores:string[], advertencias:string[], valida:bool} */
-    private function validar(array $ctx, array $d): array
+    public function validar(array $ctx, array $d): array
     {
         $organizacion = self::texto($d['organizacion'] ?? null, 150);
         $nombre = self::texto($d['nombre'] ?? null, 150) ?? $organizacion;

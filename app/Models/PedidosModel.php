@@ -60,20 +60,20 @@ class PedidosModel
         ]);
     }
 
-    /** Proveedores = contactos activos con una cuenta del portal vinculada. */
+    /** Proveedores = contactos activos. Con cuenta del portal (IdUsuario) reciben chat y enlaces; sin cuenta, los atiende el personal. */
     public function proveedores(): array
     {
         return $this->db->fetchAll(
-            'SELECT IdContacto, Nombre, Organizacion FROM prc.Contactos
-             WHERE Activo = 1 AND IdUsuario IS NOT NULL ORDER BY Nombre'
+            'SELECT IdContacto, Nombre, Organizacion, IdUsuario FROM prc.Contactos
+             WHERE Activo = 1 ORDER BY Organizacion, Nombre'
         );
     }
 
     public function proveedor(int $idContacto): ?array
     {
         return $this->db->fetchOne(
-            'SELECT IdContacto, Nombre, Organizacion, IdUsuario FROM prc.Contactos
-             WHERE IdContacto = :id AND Activo = 1 AND IdUsuario IS NOT NULL',
+            'SELECT IdContacto, Nombre, Organizacion, Email, IdUsuario FROM prc.Contactos
+             WHERE IdContacto = :id AND Activo = 1',
             [':id' => $idContacto]
         );
     }
