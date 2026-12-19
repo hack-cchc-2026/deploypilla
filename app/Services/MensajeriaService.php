@@ -474,8 +474,15 @@ class MensajeriaService
 
             try {
                 $contacto = $this->model->contacto((int) $conv['IdContacto']);
+                // Solo los pedidos del PROPIO proveedor de la conversación (nunca de otros)
+                $pedidos = '';
+                try {
+                    $pedidos = (new PedidosService())->resumenParaAgente((int) $conv['IdContacto']);
+                } catch (\Throwable $e) {
+                    Logger::warning('El agente continúa sin contexto de pedidos', ['error' => $e->getMessage()]);
+                }
                 $texto = $agente->responder(
-                    AgenteService::instrucciones((string) $conv['ContactoNombre'], $contacto['Organizacion'] ?? null),
+                    AgenteService::instrucciones((string) $conv['ContactoNombre'], $contacto['Organizacion'] ?? null, $pedidos),
                     $historial
                 );
                 // Si una persona tomó la conversación mientras el agente pensaba, no se responde
