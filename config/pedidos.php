@@ -19,6 +19,11 @@ return [
         'default'              => 48,
     ],
 
+    // Seguimiento (tracking) de pedidos en ruta: horas sin ninguna novedad antes de alertar "sin respuesta del seguimiento"
+    'seguimiento_silencio_horas' => (int) (getenv('PEDIDOS_SEGUIMIENTO_SILENCIO_HORAS') ?: 3),
+    // Un pedido en ruta sin hora estimada de llegada se marca en riesgo cuando faltan estas horas (o menos) para la ventana
+    'aviso_sin_eta_horas' => (int) (getenv('PEDIDOS_AVISO_SIN_ETA_HORAS') ?: 4),
+
     // Días máximos de una disputa o reposición antes de alertar (el distribuidor debe resolver en ~1 semana)
     'disputa_dias_max' => (int) (getenv('PEDIDOS_DISPUTA_DIAS_MAX') ?: 7),
 

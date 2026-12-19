@@ -285,3 +285,11 @@ El sistema DEBE permitir al Comprador y al administrador registrar un proveedor 
 - **DADO** un usuario con rol Proveedor
 - **CUANDO** intenta usar el agente de alta
 - **ENTONCES** el sistema responde 403
+
+### Requirement: Alertas por falta de respuesta del seguimiento
+El sistema DEBE abrir, mediante el proceso en segundo plano (cada 60 s), una alerta `SIN_SEGUIMIENTO` cuando un pedido en ruta o entregado al transportista no registra ninguna novedad en el umbral configurado (3 h por defecto), y una alerta `SIN_ETA` cuando un pedido en ruta no tiene hora estimada de llegada y la ventana de entrega comienza en el umbral configurado (4 h por defecto) o ya comenzó. Las alertas DEBEN avisarse al proveedor y resolverse solas cuando deje de cumplirse la condición.
+
+#### Scenario: Pedido en ruta que no responde
+- **DADO** un pedido en ruta sin novedades hace 5 h y sin ETA, cuya ventana comienza en 2 h
+- **CUANDO** el proceso en segundo plano evalúa las alertas
+- **ENTONCES** se abren `SIN_SEGUIMIENTO` y `SIN_ETA`, y al llegar una novedad pasan a resueltas
