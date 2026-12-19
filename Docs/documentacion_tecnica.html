@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ObraSync · Documentación técnica</title>
+<style>
+:root{
+  --bg:#f6f8fb; --card:#fff; --ink:#1b2430; --muted:#5b6778; --line:#dfe5ee; --brand:#1d4ed8; --brand2:#0ea5e9;
+  --ok:#15803d; --warn:#b45309; --bad:#b91c1c; --code:#0f172a;
+  --a-emisor:#2563eb; --a-aprob:#7c3aed; --a-prov:#ea580c; --a-rep:#0d9488; --a-rec:#be185d; --a-sis:#64748b;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font:15px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+a{color:var(--brand);text-decoration:none} a:hover{text-decoration:underline}
+header.top{background:linear-gradient(120deg,#0b1f4d,#1d4ed8 60%,#0ea5e9);color:#fff;padding:34px 24px 28px}
+header.top .in{max-width:1180px;margin:0 auto}
+header.top h1{margin:0 0 6px;font-size:30px;letter-spacing:.2px}
+header.top p{margin:0;opacity:.92;max-width:900px}
+header.top .meta{margin-top:14px;font-size:13px;opacity:.85;display:flex;flex-wrap:wrap;gap:8px 22px}
+.wrap{max-width:1180px;margin:0 auto;display:grid;grid-template-columns:250px 1fr;gap:28px;padding:22px 24px 60px}
+nav.toc{position:sticky;top:14px;align-self:start;max-height:calc(100vh - 28px);overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 12px;font-size:13.5px}
+nav.toc b{display:block;margin:2px 8px 8px;color:var(--muted);text-transform:uppercase;font-size:11.5px;letter-spacing:.7px}
+nav.toc a{display:block;padding:5px 8px;border-radius:6px;color:var(--ink)} nav.toc a:hover{background:#eef3ff;text-decoration:none}
+nav.toc a.sub{padding-left:20px;color:var(--muted);font-size:13px}
+main section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:26px 28px;margin-bottom:22px}
+h2{margin:0 0 4px;font-size:23px;color:#0b1f4d} h2 .n{color:var(--brand2);margin-right:8px}
+h3{margin:24px 0 8px;font-size:17px;color:#0f2a63} h4{margin:18px 0 6px;font-size:15px}
+p{margin:8px 0} .lead{color:var(--muted);margin-bottom:14px}
+ul,ol{margin:8px 0 8px 22px;padding:0} li{margin:3px 0}
+code,.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12.8px}
+code{background:#eef2f8;border-radius:5px;padding:1px 6px;color:var(--code)}
+pre{background:#0f172a;color:#e2e8f0;border-radius:10px;padding:14px 16px;overflow:auto;font-size:12.6px;line-height:1.55;margin:10px 0}
+pre code{background:none;color:inherit;padding:0}
+table{border-collapse:collapse;width:100%;margin:10px 0;font-size:13.8px}
+th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+th{background:#f1f5fb;color:#0f2a63;font-weight:600}
+tr:nth-child(even) td{background:#fafcff}
+.tag{display:inline-block;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:600;color:#fff;margin:1px 2px;white-space:nowrap}
+.t-emisor{background:var(--a-emisor)}.t-aprob{background:var(--a-aprob)}.t-prov{background:var(--a-prov)}.t-rep{background:var(--a-rep)}.t-rec{background:var(--a-rec)}.t-sis{background:var(--a-sis)}
+.t-ok{background:var(--ok)}.t-warn{background:var(--warn)}.t-bad{background:var(--bad)}.t-brand{background:var(--brand)}
+.note{border-left:4px solid var(--brand2);background:#eef8ff;border-radius:6px;padding:10px 14px;margin:12px 0;font-size:14px}
+.warn{border-left-color:var(--warn);background:#fff7ed}.good{border-left-color:var(--ok);background:#f0fdf4}.bad{border-left-color:var(--bad);background:#fef2f2}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.box{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#fbfcfe}
+.box h4{margin:0 0 6px}
+.kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0}
+.kpi div{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fbfcfe}
+.kpi b{display:block;font-size:22px;color:var(--brand)} .kpi span{font-size:12.5px;color:var(--muted)}
+.layers{display:flex;flex-direction:column;gap:8px;margin:14px 0}
+.layer{border-radius:10px;padding:11px 16px;color:#fff;display:flex;justify-content:space-between;gap:14px;align-items:center;flex-wrap:wrap}
+.layer small{opacity:.9;font-size:12.8px}
+.l1{background:#0ea5e9}.l2{background:#2563eb}.l3{background:#4338ca}.l4{background:#7c3aed}.l5{background:#0f766e}.l6{background:#334155}
+.phase{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:10px 0;background:#fbfcfe}
+.phase h4{margin:0 0 8px}
+.flow{display:flex;flex-wrap:wrap;gap:6px 4px;align-items:center}
+.flow .st{border-radius:8px;padding:4px 9px;font-size:12.5px;font-weight:600;color:#fff}
+.flow .ar{color:#94a3b8;font-weight:700}
+.steps{counter-reset:s;list-style:none;margin:10px 0;padding:0}
+.steps li{counter-increment:s;position:relative;padding:8px 12px 8px 46px;margin:7px 0;border:1px solid var(--line);border-radius:10px;background:#fbfcfe}
+.steps li::before{content:counter(s);position:absolute;left:11px;top:8px;width:24px;height:24px;border-radius:50%;background:var(--brand);color:#fff;font-weight:700;font-size:13px;text-align:center;line-height:24px}
+.svgbox{border:1px solid var(--line);border-radius:12px;background:#fff;padding:8px;overflow:auto;margin:12px 0}
+.svgbox svg{display:block;margin:0 auto;max-width:100%;height:auto}
+.cap{font-size:12.5px;color:var(--muted);text-align:center;margin:2px 0 8px}
+footer{max-width:1180px;margin:0 auto;padding:0 24px 40px;color:var(--muted);font-size:13px}
+@media (max-width:980px){.wrap{grid-template-columns:1fr}nav.toc{position:static;max-height:none}.grid2,.grid3,.kpi{grid-template-columns:1fr 1fr}}
+@media (max-width:620px){.grid2,.grid3,.kpi{grid-template-columns:1fr}main section{padding:18px 16px}}
+@media print{nav.toc{display:none}.wrap{display:block}header.top{background:#0b1f4d;-webkit-print-color-adjust:exact;print-color-adjust:exact}main section{break-inside:avoid-page}}
+</style>
+</head>
+<body>
+
+<header class="top"><div class="in">
+  <h1>ObraSync &middot; Documentación técnica</h1>
+  <p>Cómo funciona el aplicativo de punta a punta: arquitectura, módulos, modelo de datos, seguridad, máquina de estados de las órdenes de compra y, con detalle, el <b>flujo agéntico</b> (los agentes de IA, sus límites y cómo se controlan).</p>
+  <div class="meta"><span>Proyecto: Hackathon CChC &middot; trazabilidad de órdenes de compra de obras</span><span>Versión de la documentación: 19-dic-2026</span><span>Repositorio: hack-cchc-2026/deploypilla</span></div>
+</div></header>
+
+<div class="wrap">
+<nav class="toc" aria-label="Índice">
+  <b>Contenido</b>
+  <a href="#resumen">1. Resumen</a>
+  <a href="#stack">2. Stack y restricciones</a>
+  <a href="#arquitectura">3. Arquitectura</a>
+  <a class="sub" href="#capas">Capas</a>
+  <a class="sub" href="#peticion">Ciclo de una petición</a>
+  <a class="sub" href="#archivos">Mapa de carpetas</a>
+  <a href="#seguridad">4. Seguridad</a>
+  <a href="#datos">5. Modelo de datos</a>
+  <a href="#modulos">6. Módulos</a>
+  <a href="#pedidos">7. Pedidos: estados y reglas</a>
+  <a class="sub" href="#fsm">Máquina de estados</a>
+  <a class="sub" href="#alertas">Riesgo y alertas</a>
+  <a href="#agentes">8. Flujo agéntico</a>
+  <a class="sub" href="#principios">Principios</a>
+  <a class="sub" href="#inventario">Inventario de agentes</a>
+  <a class="sub" href="#orquestador">Orquestador de OC</a>
+  <a class="sub" href="#voz">Pipeline de voz</a>
+  <a class="sub" href="#otros-agentes">Otros agentes</a>
+  <a class="sub" href="#modelos">Modelos y costos</a>
+  <a href="#enlaces">9. Enlaces sin contraseña</a>
+  <a href="#worker">10. Proceso en segundo plano</a>
+  <a href="#despliegue">11. Despliegue</a>
+  <a href="#proceso">12. Proceso de desarrollo</a>
+  <a href="#limites">13. Límites y pendientes</a>
+  <a href="#glosario">14. Glosario</a>
+</nav>
+
+<main>
+
+<!-- ============================================================ 1 -->
+<section id="resumen">
+  <h2><span class="n">1</span>Resumen</h2>
+  <p class="lead">ObraSync (repositorio <i>deploypilla</i>) es una aplicación web de gestión de obras de construcción cuyo núcleo es la <b>trazabilidad de órdenes de compra</b>: saber en todo momento dónde está cada pedido, quién debe actuar, si va a llegar a tiempo y qué riesgo tiene.</p>
+  <p>Nace del informe CChC-Gemines 2026, que identifica como dolor principal la falta de visibilidad entre la emisión de la orden y la recepción en obra. La solución combina tres ideas:</p>
+  <div class="grid3">
+    <div class="box"><h4>1. Un flujo estricto</h4><p>Cada orden recorre una máquina de estados con 21 estados y 30 transiciones, con un actor responsable por paso y un registro inmutable de cada evento.</p></div>
+    <div class="box"><h4>2. Alertas antes del atraso</h4><p>Reglas deterministas (no IA) vigilan cada minuto las ventanas de entrega, el silencio del seguimiento y las disputas largas, y avisan a quien corresponde.</p></div>
+    <div class="box"><h4>3. Agentes con las manos atadas</h4><p>La IA entiende texto y voz y propone, pero <b>nunca decide ni escribe</b>: el servidor valida con las mismas reglas de siempre y una persona confirma.</p></div>
+  </div>
+  <div class="kpi">
+    <div><b>~15.000</b><span>líneas de PHP en <code>app/</code></span></div>
+    <div><b>~6.600</b><span>líneas de JavaScript nativo</span></div>
+    <div><b>97</b><span>rutas HTTP registradas</span></div>
+    <div><b>24</b><span>tablas en 2 schemas (<code>sis</code>, <code>prc</code>)</span></div>
+    <div><b>12</b><span>migraciones SQL idempotentes</span></div>
+    <div><b>11</b><span>módulos con especificación OpenSpec</span></div>
+    <div><b>6</b><span>roles de negocio</span></div>
+    <div><b>3</b><span>contenedores Docker</span></div>
+  </div>
+</section>
+
+<!-- ============================================================ 2 -->
+<section id="stack">
+  <h2><span class="n">2</span>Stack y restricciones</h2>
+  <p class="lead">Las restricciones tecnológicas son una decisión de arquitectura (están en <code>CLAUDE.md</code>) y no se negocian.</p>
+  <table>
+    <tr><th style="width:160px">Capa</th><th>Tecnología</th><th>Notas</th></tr>
+    <tr><td>Backend</td><td>PHP 8.3 nativo, MVC puro</td><td><b>Sin Composer, sin ORM, sin frameworks.</b> Autoloader propio (<code>app/Core/Autoloader.php</code>). Las integraciones (SMTP, IMAP, Telegram, clientes de IA) son clientes mínimos por <code>curl</code>/sockets.</td></tr>
+    <tr><td>Frontend</td><td>HTML / CSS / JavaScript ES6+ nativo</td><td><b>Sin npm, sin jQuery, React, Vue, Tailwind ni Bootstrap.</b> SPA con router propio (<code>router.js</code>) que carga cada módulo bajo demanda. PWA instalable (<code>sw.js</code>, <code>manifest.json</code>); el service worker solo cachea el "cascarón", nunca datos.</td></tr>
+    <tr><td>Base de datos</td><td>SQL Server 2022, collation <code>Modern_Spanish_CI_AS</code></td><td>Acceso solo por <code>PDO sqlsrv</code> con <b>sentencias preparadas</b>. Nunca se concatenan datos del usuario en SQL; los identificadores configurables se validan contra listas permitidas y <code>QUOTENAME</code>.</td></tr>
+    <tr><td>Servidor</td><td>Apache 2.4 + <code>mod_rewrite</code></td><td>Imagen <code>php:8.3-apache</code> con las extensiones <code>sqlsrv</code>/<code>pdo_sqlsrv</code>. Todo el tráfico pasa por el controlador frontal <code>public/index.php</code>.</td></tr>
+    <tr><td>Contenedores</td><td>Docker + Docker Compose</td><td>Tres servicios: aplicación, proceso en segundo plano y SQL Server.</td></tr>
+    <tr><td>IA</td><td>OpenRouter (por defecto), Ollama, Gemini, Anthropic</td><td>Proveedor configurable por variables de entorno. Hoy: Qwen3-30B (texto), Qwen3.8-Omni-Flash con respaldo (oído) y GPT-Audio-Mini (voz). Ver <a href="#modelos">8.6</a>.</td></tr>
+    <tr><td>Exposición</td><td>Tailscale Serve (HTTPS)</td><td>Para ver la app desde el celular por la red privada; el micrófono del celular exige HTTPS.</td></tr>
+  </table>
+</section>
+
+<!-- ============================================================ 3 -->
+<section id="arquitectura">
+  <h2><span class="n">3</span>Arquitectura</h2>
+  <p class="lead">Arquitectura en capas, de tipo <b>monolito modular MVC con capa de servicios</b>, más un proceso en segundo plano y una capa de IA con control estricto. No hay microservicios ni colas externas.</p>
+
+  <h3 id="capas">3.1 Capas</h3>
+  <div class="layers">
+    <div class="layer l1"><b>Presentación</b><small>SPA nativa: <code>app.js</code>, <code>router.js</code>, módulos <code>modules/*.js</code> &middot; páginas públicas por enlace (<code>/o/…</code>, <code>/c/…</code>) &middot; PWA</small></div>
+    <div class="layer l2"><b>Entrada HTTP</b><small>Apache &rarr; <code>public/index.php</code> &rarr; <code>Session</code> &rarr; <code>Router</code> (97 rutas)</small></div>
+    <div class="layer l3"><b>Seguridad (Zero Trust)</b><small><code>AuthMiddleware</code> &rarr; <code>ModuleMiddleware</code> &rarr; <code>RBACMiddleware</code> &middot; rutas públicas y "solo autenticadas" declaradas explícitamente</small></div>
+    <div class="layer l4"><b>Controladores</b><small>Delgados: validan la forma de la petición, construyen el <i>contexto</i> del usuario desde la sesión y delegan. Nunca reglas de negocio.</small></div>
+    <div class="layer l5"><b>Servicios (reglas de negocio)</b><small><code>PedidosService</code>, <code>OrquestadorService</code>, <code>ObrasService</code>, <code>ProveedoresService</code>, <code>EnlacesService</code>, <code>MensajeriaService</code>, <code>VozService</code>, <code>AgenteService</code>, <code>PedidosAsistente</code></small></div>
+    <div class="layer l6"><b>Modelos y datos</b><small><code>*Model.php</code> (SQL preparado) &rarr; <code>Database</code> (PDO) &rarr; SQL Server 2022 &middot; <code>Audit</code> y <code>Logger</code> transversales</small></div>
+  </div>
+
+  <div class="svgbox">
+  <svg viewBox="0 0 1100 430" width="1100" role="img" aria-label="Diagrama de componentes">
+    <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#64748b"/></marker></defs>
+    <style>.b{fill:#fff;stroke:#94a3b8;stroke-width:1.4;rx:10}.t{font:600 13px system-ui;fill:#0f2a63}.s{font:12px system-ui;fill:#475569}.g{fill:#eef6ff;stroke:#60a5fa}.v{fill:#f5f3ff;stroke:#a78bfa}.o{fill:#fff7ed;stroke:#fb923c}.k{fill:#f0fdf4;stroke:#4ade80}.l{stroke:#64748b;stroke-width:1.5;fill:none;marker-end:url(#ah)}.ld{stroke:#64748b;stroke-width:1.4;fill:none;stroke-dasharray:5 4;marker-end:url(#ah)}</style>
+    <rect class="b g" x="20" y="20" width="250" height="110"/><text class="t" x="36" y="46">Navegador / Celular</text><text class="s" x="36" y="68">SPA (usuarios con sesión)</text><text class="s" x="36" y="86">Páginas por enlace (sin clave)</text><text class="s" x="36" y="104">Micrófono + parlante (voz)</text>
+    <rect class="b" x="20" y="170" width="250" height="70"/><text class="t" x="36" y="196">Tailscale Serve</text><text class="s" x="36" y="216">HTTPS privado &rarr; localhost:8081</text>
+    <rect class="b v" x="330" y="20" width="290" height="220"/><text class="t" x="346" y="46">Contenedor app_php (Apache + PHP 8.3)</text>
+    <text class="s" x="346" y="70">public/index.php &rarr; Router</text><text class="s" x="346" y="90">Middlewares: Auth &rarr; Módulo &rarr; RBAC</text><text class="s" x="346" y="110">Controladores (18 clases)</text><text class="s" x="346" y="130">Servicios (reglas + agentes)</text><text class="s" x="346" y="150">Modelos (SQL preparado)</text>
+    <text class="s" x="346" y="176">Audit &middot; Logger &middot; Session</text><text class="s" x="346" y="196">Páginas públicas /o/&#123;token&#125; /c/&#123;token&#125;</text>
+    <rect class="b o" x="330" y="290" width="290" height="110"/><text class="t" x="346" y="316">Contenedor mensajeria_worker</text><text class="s" x="346" y="338">Cada 60 s: alertas de riesgo de pedidos</text><text class="s" x="346" y="356">Cola de correo/Telegram · agente de chat web</text><text class="s" x="346" y="374">Mismo código (PHP CLI), misma BD</text>
+    <rect class="b k" x="690" y="150" width="190" height="130"/><text class="t" x="706" y="176">SQL Server 2022</text><text class="s" x="706" y="198">schema sis (seguridad)</text><text class="s" x="706" y="216">schema prc (procesos)</text><text class="s" x="706" y="234">Eventos inmutables</text><text class="s" x="706" y="252">Secuencia de N° de OC</text>
+    <rect class="b o" x="930" y="20" width="150" height="230"/><text class="t" x="946" y="46">IA externa</text><text class="s" x="946" y="68">OpenRouter</text><text class="s" x="946" y="88">· Texto: Qwen3-30B</text><text class="s" x="946" y="108">· Oído: Qwen3.8-Omni</text><text class="s" x="946" y="128">&nbsp;&nbsp;(resp. Gemini)</text><text class="s" x="946" y="148">· Voz: GPT-Audio-Mini</text><text class="s" x="946" y="176">Alternativas: Ollama,</text><text class="s" x="946" y="194">Gemini, Anthropic</text>
+    <rect class="b" x="690" y="320" width="190" height="80"/><text class="t" x="706" y="346">Canales de mensajería</text><text class="s" x="706" y="366">Correo SMTP/IMAP · Telegram</text><text class="s" x="706" y="384">(hoy deshabilitados)</text>
+    <path class="l" d="M270 75 H330"/><path class="l" d="M145 130 V170"/><path class="l" d="M145 240 V250 H300 V150 H330" /><path class="l" d="M620 150 H690"/><path class="l" d="M620 340 H655 V230 H690"/>
+    <path class="ld" d="M620 90 H930"/><path class="ld" d="M620 350 C760 305 880 290 975 250"/><path class="ld" d="M620 395 H650 V362 H690"/>
+    <text class="s" x="640" y="84">consultas al modelo (HTTPS)</text>
+  </svg>
+  </div>
+  <p class="cap">Figura 1 &mdash; Componentes. Línea continua: flujo de datos; punteada: llamadas a servicios externos. Los modelos de IA nunca hablan con la base de datos: solo reciben texto que el servidor decide enviarles.</p>
+
+  <h3 id="peticion">3.2 Ciclo de una petición</h3>
+  <ol class="steps">
+    <li><b>Apache</b> reescribe cualquier URL hacia <code>public/index.php</code> (<code>mod_rewrite</code>).</li>
+    <li><code>index.php</code> instala los manejadores globales de errores (todo queda en <code>storage/logs</code>), carga <code>config/app.php</code> y arranca la sesión segura (<code>HttpOnly</code>, <code>SameSite=Lax</code> y <code>Secure</code> en producción).</li>
+    <li>El <b>Router</b> busca la ruta. Si está en la lista de <b>públicas</b> (login, salud, enlaces por token) se ejecuta sin sesión; si está en <b>solo autenticadas</b> (menú, perfil) exige sesión; el resto pasa por los tres middlewares <b>siempre en este orden</b>.</li>
+    <li><b>AuthMiddleware</b>: valida la sesión (integridad) o un token <i>Bearer</i> firmado con HMAC (<code>TOKEN_SECRET</code>, vence a la hora).</li>
+    <li><b>ModuleMiddleware</b>: el módulo del recurso existe y está habilitado (y su padre, si tiene).</li>
+    <li><b>RBACMiddleware</b>: el usuario tiene permiso para el <i>método HTTP</i> sobre esa <i>ruta de módulo</i>. Las subrutas heredan el permiso del módulo por prefijo (por ejemplo <code>/api/obras/calendario</code> hereda el GET de <code>/obras</code>).</li>
+    <li>El <b>controlador</b> arma el <i>contexto</i> (<code>PedidosService::contexto()</code>: usuario, roles, actores, visibilidad) <b>a partir de la sesión</b>, nunca de lo que mande el cliente.</li>
+    <li>El <b>servicio</b> aplica las reglas de negocio y llama a los <b>modelos</b>; las escrituras importantes van en transacción y terminan en <code>Audit::log()</code>.</li>
+    <li>La <b>respuesta</b> es siempre JSON uniforme (<code>{success, message, data, errors}</code>), salvo las páginas HTML de los enlaces.</li>
+  </ol>
+
+  <h3 id="archivos">3.3 Mapa de carpetas</h3>
+  <pre><code>deploypilla/
+├─ public/                  Único directorio expuesto por Apache
+│  ├─ index.php             Controlador frontal
+│  ├─ sw.js, manifest.json  PWA (cascarón offline)
+│  └─ assets/js|css         SPA: app.js, router.js, modules/*.js, voz-cliente.js, enlace.js, orquestador.js
+├─ app/
+│  ├─ Core/                 Router, Request, Response, Session, Database, Audit, Logger, Autoloader
+│  ├─ Middleware/           AuthMiddleware, ModuleMiddleware, RBACMiddleware
+│  ├─ Controllers/          18 clases de controlador (delgadas)
+│  ├─ Services/             Reglas de negocio y agentes de IA
+│  ├─ Models/               Acceso a datos (SQL preparado)
+│  └─ Views/                Layouts y las páginas públicas por enlace
+├─ config/                  app.php (seguridad), database.php, mensajeria.php (IA/canales), pedidos.php (umbrales)
+├─ database/                init.sql + migrations/001…012 (idempotentes)
+├─ scripts/                 apply_migrations, seed_admin, seed_pedidos_demo, mensajeria_worker
+├─ docker/ y docker-compose.yml
+├─ openspec/                Especificaciones por módulo + cambios archivados
+├─ storage/logs/            Registros de la aplicación
+└─ Docs/                    Informes CChC, esta documentación y la guía de prueba desde el celular</code></pre>
+</section>
+
+<!-- ============================================================ 4 -->
+<section id="seguridad">
+  <h2><span class="n">4</span>Seguridad</h2>
+  <p class="lead">Modelo <b>Zero Trust</b>: cada petición se autentica, se asocia a un módulo habilitado y se autoriza por método HTTP; y para datos sensibles se verifica además la visibilidad <i>por fila</i> en el servidor.</p>
+  <table>
+    <tr><th style="width:210px">Tema</th><th>Cómo se resuelve</th></tr>
+    <tr><td>Autenticación</td><td>Sesión PHP con cookie segura o token <i>Bearer</i> HMAC (1 h). Contraseñas con <b>bcrypt costo 12</b>. Cambio de clave obligatorio en el primer ingreso; sin contraseñas por defecto (el administrador inicial se crea con <code>seed_admin.php</code>).</td></tr>
+    <tr><td>Fuerza bruta</td><td>5 intentos fallidos por correo y 20 por IP (<i>credential stuffing</i>) bloquean 15 minutos (tabla <code>sis.LoginIntentosFallidos</code>). El mensaje de error no distingue cuenta inexistente de bloqueada.</td></tr>
+    <tr><td>Autorización (RBAC)</td><td>Permisos = módulo + método HTTP (<code>sis.PermisosAcciones</code>) asignados a roles (<code>sis.RolesPermisos</code>). Un módulo recién creado <b>no aparece en ningún menú</b> hasta que exista al menos un permiso GET asignado a un rol: por eso cada módulo se crea con su migración.</td></tr>
+    <tr><td>Visibilidad por fila</td><td>El Proveedor y el Repartidor solo ven lo suyo; la conversación del portal se resuelve desde la sesión (el cliente nunca manda ids de conversación). Se verifica en el backend (403), no solo ocultando botones.</td></tr>
+    <tr><td>Segregación (BR-07)</td><td>Quien emitió una orden <b>no puede aprobarla</b>, ni siquiera siendo administrador.</td></tr>
+    <tr><td>Secretos</td><td>Solo en <code>.env</code> (ignorado por git). <code>TOKEN_SECRET</code> y <code>DB_PASSWORD</code> son obligatorios: la aplicación <i>falla cerrada</i> si faltan. Las claves de IA nunca aparecen en errores ni registros.</td></tr>
+    <tr><td>Inyección y XSS</td><td>Solo consultas preparadas. Todo texto dinámico se escapa antes de <code>innerHTML</code> (incluidas las comillas).</td></tr>
+    <tr><td>Auditoría</td><td><code>Audit::log(acción, entidad, id, detalle)</code> registra lo relevante en <code>sis.Auditoria</code> (emisión de enlaces, altas, ediciones, bajas, decisiones del orquestador…). Nunca se guardan claves temporales.</td></tr>
+    <tr><td>Registro inmutable</td><td><code>prc.PedidosEventos</code> tiene un disparador <code>INSTEAD OF UPDATE/DELETE</code>: la línea de tiempo de una orden no se puede alterar.</td></tr>
+    <tr><td>Enlaces sin contraseña</td><td>Ver <a href="#enlaces">sección 9</a>: token de 256 bits, solo su hash en la base, vigencia corta, revocación, respuesta uniforme y límites por minuto.</td></tr>
+    <tr><td>Cabeceras</td><td>Las páginas por enlace envían <code>Cache-Control: no-store</code>, <code>Referrer-Policy: no-referrer</code>, <code>X-Robots-Tag: noindex</code> y <code>X-Content-Type-Options: nosniff</code> (el token viaja en la URL).</td></tr>
+  </table>
+</section>
+
+<!-- ============================================================ 5 -->
+<section id="datos">
+  <h2><span class="n">5</span>Modelo de datos</h2>
+  <p class="lead">Dos schemas. <code>sis</code> (seguridad y administración) usa claves <code>UNIQUEIDENTIFIER</code>; <code>prc</code> (procesos de negocio) usa <code>INT IDENTITY</code>. Toda tabla lleva auditoría (<code>FechaCreacion</code>, <code>FechaActualizacion</code>, <code>UsuarioCreacion</code>, <code>Activo</code>): el borrado es <b>lógico</b> y el físico solo existe en composiciones estrictas con <code>ON DELETE CASCADE</code>.</p>
+
+  <div class="grid2">
+  <div class="box"><h4>Schema <code>sis</code> &mdash; seguridad</h4>
+    <table>
+      <tr><td><code>Usuarios</code>, <code>UsuariosPerfiles</code></td><td>Cuentas y datos personales</td></tr>
+      <tr><td><code>Roles</code>, <code>UsuariosRoles</code></td><td>Roles y su asignación</td></tr>
+      <tr><td><code>ModulosRutas</code>, <code>BloquesModulos</code></td><td>Módulos (ruta, endpoint, ícono) y bloques del menú</td></tr>
+      <tr><td><code>PermisosAcciones</code>, <code>RolesPermisos</code></td><td>Permisos por módulo y método HTTP</td></tr>
+      <tr><td><code>Auditoria</code></td><td>Bitácora de acciones</td></tr>
+      <tr><td><code>LoginIntentosFallidos</code></td><td>Antifuerza bruta</td></tr>
+    </table></div>
+  <div class="box"><h4>Schema <code>prc</code> &mdash; procesos</h4>
+    <table>
+      <tr><td><code>Contactos</code></td><td>Proveedores y contactos (con ficha: RUT, rubro, condiciones)</td></tr>
+      <tr><td><code>Obras</code>, <code>ObrasVentanas</code></td><td>Obras, responsable de recepción, capacidad y horarios</td></tr>
+      <tr><td><code>OrdenesCompra</code>, <code>OrdenesCompraDetalle</code></td><td>Cabecera y líneas (SKU, cantidades)</td></tr>
+      <tr><td><code>PedidosTransiciones</code></td><td>La máquina de estados <b>como datos</b> (30 filas)</td></tr>
+      <tr><td><code>PedidosEventos</code></td><td>Línea de tiempo inmutable</td></tr>
+      <tr><td><code>PedidosAlertas</code></td><td>Alertas abiertas/resueltas (una por orden y tipo)</td></tr>
+      <tr><td><code>PedidosEnlaces</code></td><td>Enlaces operativos por pedido</td></tr>
+      <tr><td><code>OrquestadorEnlaces</code></td><td>Enlaces del orquestador + su conversación (JSON)</td></tr>
+      <tr><td><code>Conversaciones</code>, <code>Mensajes</code>, <code>EstadoSincronizacion</code></td><td>Mensajería (chat web, correo, Telegram)</td></tr>
+      <tr><td><code>ConsultasSeguimiento</code></td><td>Consultas con enlace de un solo uso</td></tr>
+    </table></div>
+  </div>
+
+  <div class="svgbox">
+  <svg viewBox="0 0 1060 330" width="1060" role="img" aria-label="Relaciones principales">
+    <defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#64748b"/></marker></defs>
+    <style>.e{fill:#fff;stroke:#60a5fa;stroke-width:1.5}.es{fill:#f5f3ff;stroke:#a78bfa;stroke-width:1.5}.t{font:700 13px system-ui;fill:#0f2a63}.s{font:11.5px system-ui;fill:#475569}.r{stroke:#64748b;stroke-width:1.4;fill:none;marker-end:url(#ah2)}</style>
+    <rect class="e" x="410" y="110" width="200" height="104" rx="10"/><text class="t" x="426" y="134">OrdenesCompra</text><text class="s" x="426" y="154">NumeroOC · EstadoActual</text><text class="s" x="426" y="170">VentanaDesde/Hasta (reserva)</text><text class="s" x="426" y="186">Responsable · PlazoPago</text><text class="s" x="426" y="202">IdObra · IdProveedor · IdEmisor</text>
+    <rect class="e" x="410" y="10" width="200" height="60" rx="10"/><text class="t" x="426" y="34">OrdenesCompraDetalle</text><text class="s" x="426" y="54">SKU · cantidades solicitada/desp./recib.</text>
+    <rect class="e" x="410" y="250" width="200" height="66" rx="10"/><text class="t" x="426" y="274">PedidosEventos (inmutable)</text><text class="s" x="426" y="294">estado ant./nuevo · actor · canal · ETA</text>
+    <rect class="e" x="700" y="110" width="200" height="86" rx="10"/><text class="t" x="716" y="134">PedidosAlertas</text><text class="s" x="716" y="154">tipo · mensaje · ABIERTA/RESUELTA</text><text class="s" x="716" y="170">única por (orden, tipo) abierta</text>
+    <rect class="e" x="700" y="230" width="200" height="70" rx="10"/><text class="t" x="716" y="254">PedidosTransiciones</text><text class="s" x="716" y="274">origen · destino · actor · exige…</text>
+    <rect class="e" x="120" y="10" width="200" height="86" rx="10"/><text class="t" x="136" y="34">Obras</text><text class="s" x="136" y="54">Responsable · CapacidadRecepcion</text><text class="s" x="136" y="70">ObrasVentanas (horarios semanales)</text>
+    <rect class="e" x="120" y="120" width="200" height="86" rx="10"/><text class="t" x="136" y="144">Contactos (proveedores)</text><text class="s" x="136" y="164">RUT · Rubro · pago · entrega</text><text class="s" x="136" y="180">IdUsuario → cuenta del portal</text>
+    <rect class="es" x="120" y="236" width="200" height="74" rx="10"/><text class="t" x="136" y="260">sis.Usuarios / Roles</text><text class="s" x="136" y="280">emisor, aprobador, repartidor…</text>
+    <rect class="e" x="770" y="10" width="270" height="70" rx="10"/><text class="t" x="786" y="34">OrquestadorEnlaces</text><text class="s" x="786" y="54">TokenHash · NumeroOC reservado · IdOrdenCompra</text><text class="s" x="786" y="68">EstadoJson (conversación) · ExpiraEn</text>
+    <path class="r" d="M410 62 H340 V50 H320"/><path class="r" d="M410 150 H320"/><path class="r" d="M410 196 H340 V270 H320"/><path class="r" d="M510 110 V70"/><path class="r" d="M510 214 V250"/><path class="r" d="M700 150 H610"/><path class="r" d="M770 60 H640 V110"/><path class="r" d="M700 265 H660 V214" stroke-dasharray="5 4"/>
+  </svg></div>
+  <p class="cap">Figura 2 &mdash; Relaciones principales del proceso de órdenes de compra.</p>
+
+  <div class="note"><b>Numeración de órdenes.</b> El número (<code>OC-AAAA-NNNNN</code>) sale de la secuencia <code>prc.SeqNumeroOC</code>. Así se puede <b>reservar</b> un número al generar un enlace del orquestador sin que otra orden lo tome; los números de enlaces que no se usan quedan como huecos, y es normal.</div>
+  <div class="note"><b>Calendario de recepciones.</b> No hay tabla de "reservas": la reserva <i>es</i> la ventana de la orden. Una ventana choca cuando, en algún instante, ya hay tantas recepciones (órdenes no cerradas, incluidos borradores) como la <code>CapacidadRecepcion</code> de la obra. La comprobación final se repite dentro de la transacción con la fila de la obra bloqueada (<code>UPDLOCK</code>) para que dos compradores no tomen el mismo hueco.</div>
+</section>
+
+<!-- ============================================================ 6 -->
+<section id="modulos">
+  <h2><span class="n">6</span>Módulos</h2>
+  <p class="lead">Cada módulo tiene ruta de pantalla, endpoint de API, permisos propios y una especificación en <code>openspec/specs/&lt;módulo&gt;/spec.md</code>.</p>
+  <table>
+    <tr><th style="width:150px">Módulo</th><th style="width:190px">Rutas</th><th>Qué hace</th><th style="width:170px">Quién lo usa</th></tr>
+    <tr><td><b>Autenticación</b></td><td><code>/login</code>, <code>/api/auth/*</code></td><td>Ingreso, perfil, avatar, cambio de clave, menú dinámico según permisos.</td><td>Todos</td></tr>
+    <tr><td><b>Dashboard</b></td><td><code>/dashboard</code></td><td>Resumen del sistema (usuarios, roles, actividad reciente de auditoría).</td><td>Administrador</td></tr>
+    <tr><td><b>Usuarios, Roles, Módulos</b></td><td><code>/admin/*</code></td><td>Administración de cuentas, roles, permisos por módulo y método, módulos y bloques del menú.</td><td>Administrador</td></tr>
+    <tr><td><b>Auditoría</b></td><td><code>/auditoria</code></td><td>Consulta de la bitácora.</td><td>Administrador</td></tr>
+    <tr><td><b>Mensajería</b></td><td><code>/mensajeria</code>, <code>/api/mensajeria/*</code></td><td>Contactos, conversaciones web/correo/Telegram, atención por <i>agente</i> o por persona, consultas de seguimiento con enlace.</td><td>Administrador</td></tr>
+    <tr><td><b>Portal proveedor</b></td><td><code>/portal</code></td><td>Chat web del proveedor con la empresa (y con el agente).</td><td>Proveedor</td></tr>
+    <tr><td><b>Pedidos</b></td><td><code>/pedidos</code>, <code>/api/pedidos/*</code></td><td>Órdenes de compra: crear, aprobar, seguir, recibir; alertas, indicadores, asistente de IA, alta de proveedor por voz, enlaces operativos.</td><td>Todos los roles de negocio</td></tr>
+    <tr><td><b>Proveedores</b></td><td><code>/proveedores</code></td><td>Administración de proveedores y su ficha (RUT validado, rubro, condición de pago y plazo de entrega habituales) que los agentes usan.</td><td>Administrador, Comprador</td></tr>
+    <tr><td><b>Obras</b></td><td><code>/obras</code>, <code>/api/obras/calendario</code></td><td>Obras, responsable de recepción, <b>ventanas de entrega</b> (horarios semanales) y <b>calendario de recepciones</b> que evita choques.</td><td>Administrador, Comprador</td></tr>
+    <tr><td><b>Orquestador</b></td><td><code>/orquestador</code>, <code>/c/{token}</code>, <code>/api/orquestador/*</code></td><td>Genera enlaces; quien los abre conversa (texto o voz) con el agente para ingresar, corregir y consultar órdenes.</td><td>Administrador, Comprador</td></tr>
+  </table>
+  <p>Roles de negocio: <span class="tag t-sis">Administrador</span><span class="tag t-emisor">Comprador</span><span class="tag t-aprob">Aprobador</span><span class="tag t-prov">Proveedor</span><span class="tag t-rep">Repartidor</span><span class="tag t-rec">Recepcionista</span>. En la máquina de estados cada rol se traduce a un <i>actor</i>: Comprador = <code>EMISOR</code>, Proveedor = <code>BODEGA_ORIGEN</code>; el Administrador puede actuar como cualquiera salvo en las restricciones de segregación.</p>
+</section>
+
+<!-- ============================================================ 7 -->
+<section id="pedidos">
+  <h2><span class="n">7</span>Pedidos: estados, reglas y riesgo</h2>
+  <p class="lead">El corazón del negocio. Las transiciones permitidas <b>viven en la base de datos</b> (<code>prc.PedidosTransiciones</code>), no en el código: cambiar el proceso es cambiar datos, y la misma tabla alimenta la validación, los botones de la pantalla, el asistente de IA y los enlaces.</p>
+
+  <h3 id="fsm">7.1 Máquina de estados (21 estados, 30 transiciones)</h3>
+  <p>
+    <span class="tag t-emisor">Emisor (Comprador)</span><span class="tag t-aprob">Aprobador</span><span class="tag t-prov">Bodega / Proveedor</span><span class="tag t-rep">Repartidor</span><span class="tag t-rec">Recepcionista</span>
+  </p>
+  <div class="phase"><h4>Fase 1 &middot; Emisión y aprobación</h4>
+    <div class="flow"><span class="st" style="background:var(--a-emisor)">BORRADOR</span><span class="ar">&rarr;</span><span class="st" style="background:var(--a-aprob)">PENDIENTE_APROBACION</span><span class="ar">&rarr;</span><span class="st" style="background:var(--a-prov)">APROBADA</span></div>
+    <div class="flow" style="margin-top:6px"><span class="st" style="background:var(--a-aprob)">PENDIENTE_APROBACION</span><span class="ar">&rarr;</span><span class="st" style="background:var(--a-emisor)">DEVUELTA_EMISOR</span><span class="ar">&rarr; (corrige y reenvía) &rarr;</span><span class="st" style="background:var(--a-aprob)">PENDIENTE_APROBACION</span><span class="ar">&nbsp;|&nbsp;</span><span class="st" style="background:#b91c1c">RECHAZADA</span> <small>(final)</small></div></div>
+  <div class="phase"><h4>Fase 2 &middot; Preparación en origen (proveedor)</h4>
+    <div class="flow"><span class="st" style="background:var(--a-prov)">APROBADA</span><span class="ar">&rarr;</span><span class="st" style="background:var(--a-prov)">EN_REVISION_ORIGEN</span><span class="ar">&rarr;</span><span class="st" style="background:var(--a-prov)">EN_PREPARACION</span><span class="ar">&rarr;</span><span class="st" style="background:var(--a-prov)">EMPACADO</span><span class="ar">&rarr;</span><span class="st" style="background:var(--a-prov)">LISTO_PARA_RETIRO</span><span class="ar">&rarr;</span><span class="st" style="background:var(--a-prov)">ENTREGADO_A_TRANSPORTISTA</span></div>
+    <div class="flow" style="margin-top:6px"><small>Rama: stock insuficiente &rarr;</small><span class="st" style="background:var(--a-prov)">REVISION_CON_DIFERENCIAS</span><span class="ar">&rarr;</span><span class="st" style="background:var(--a-prov)">EN_PREPARACION</span></div></div>
+  <div class="phase"><h4>Fase 3 &middot; Transporte</h4>
+    <div class="flow"><span class="st" style="background:var(--a-rep)">EN_RUTA</span><span class="ar">&harr;</span><span class="st" style="background:var(--a-rep)">REPROGRAMADO</span><span class="ar">&nbsp;|&nbsp;</span><span class="st" style="background:var(--a-rep)">INCIDENCIA_RUTA</span><span class="ar">&rarr; (retoma ruta) &nbsp; EN_RUTA &rarr;</span><span class="st" style="background:var(--a-rep)">ENTREGADO_EN_DESTINO</span></div></div>
+  <div class="phase"><h4>Fase 4 &middot; Recepción en obra y cierre</h4>
+    <div class="flow"><span class="st" style="background:var(--a-rec)">EN_INSPECCION_RECEPCION</span><span class="ar">&rarr;</span><span class="st" style="background:var(--a-rec)">RECEPCION_CONFORME</span><span class="ar">&rarr;</span><span class="st" style="background:#15803d">INGRESADO_A_BODEGA</span> <small>(final)</small></div>
+    <div class="flow" style="margin-top:6px"><span class="st" style="background:var(--a-rec)">RECEPCION_PARCIAL</span><span class="ar">/</span><span class="st" style="background:var(--a-rec)">RECEPCION_RECHAZADA</span><span class="ar">&rarr; disputa &rarr;</span><span class="st" style="background:var(--a-sis)">EN_DISPUTA_O_REPOSICION</span><span class="ar">&rarr; reposición &rarr; EN_PREPARACION &nbsp;|&nbsp; cierre &rarr;</span><span class="st" style="background:#15803d">INGRESADO_A_BODEGA</span></div>
+    <div class="flow" style="margin-top:6px"><small>El Comprador puede además aceptar lo recibido en una recepción parcial e ingresarlo directamente.</small></div></div>
+
+  <details><summary style="cursor:pointer;font-weight:600;margin:8px 0">Ver las 30 transiciones completas</summary>
+  <table>
+    <tr><th>Desde</th><th>Hacia</th><th>Actor</th><th>Acción</th></tr>
+    <tr><td>BORRADOR</td><td>PENDIENTE_APROBACION</td><td>Emisor</td><td>Enviar a aprobación</td></tr>
+    <tr><td>DEVUELTA_EMISOR</td><td>PENDIENTE_APROBACION</td><td>Emisor</td><td>Reenviar a aprobación</td></tr>
+    <tr><td>PENDIENTE_APROBACION</td><td>APROBADA / RECHAZADA / DEVUELTA_EMISOR</td><td>Aprobador</td><td>Aprobar / Rechazar / Devolver</td></tr>
+    <tr><td>APROBADA</td><td>EN_REVISION_ORIGEN</td><td>Bodega origen</td><td>Iniciar revisión de stock</td></tr>
+    <tr><td>EN_REVISION_ORIGEN</td><td>EN_PREPARACION / REVISION_CON_DIFERENCIAS</td><td>Bodega origen</td><td>Confirmar stock / informar diferencias</td></tr>
+    <tr><td>REVISION_CON_DIFERENCIAS</td><td>EN_PREPARACION</td><td>Bodega origen</td><td>Preparar con lo disponible</td></tr>
+    <tr><td>EN_PREPARACION</td><td>EMPACADO &rarr; LISTO_PARA_RETIRO &rarr; ENTREGADO_A_TRANSPORTISTA</td><td>Bodega origen</td><td>Empacar, dejar listo, entregar (asigna repartidor)</td></tr>
+    <tr><td>ENTREGADO_A_TRANSPORTISTA</td><td>EN_RUTA</td><td>Repartidor</td><td>Salir en ruta (informa ETA)</td></tr>
+    <tr><td>EN_RUTA</td><td>REPROGRAMADO / INCIDENCIA_RUTA / ENTREGADO_EN_DESTINO</td><td>Repartidor</td><td>Reprogramar / incidencia / entregar</td></tr>
+    <tr><td>REPROGRAMADO, INCIDENCIA_RUTA</td><td>EN_RUTA</td><td>Repartidor</td><td>Retomar ruta (informa ETA)</td></tr>
+    <tr><td>ENTREGADO_EN_DESTINO</td><td>EN_INSPECCION_RECEPCION</td><td>Recepcionista</td><td>Iniciar inspección</td></tr>
+    <tr><td>EN_INSPECCION_RECEPCION</td><td>RECEPCION_CONFORME / PARCIAL / RECHAZADA</td><td>Recepcionista</td><td>Resultado de la inspección</td></tr>
+    <tr><td>RECEPCION_CONFORME</td><td>INGRESADO_A_BODEGA</td><td>Recepcionista</td><td>Ingresar a bodega</td></tr>
+    <tr><td>RECEPCION_PARCIAL, RECEPCION_RECHAZADA</td><td>EN_DISPUTA_O_REPOSICION</td><td>Recepcionista o Emisor</td><td>Abrir disputa o reposición</td></tr>
+    <tr><td>RECEPCION_PARCIAL</td><td>INGRESADO_A_BODEGA</td><td>Emisor</td><td>Aceptar lo recibido e ingresar</td></tr>
+    <tr><td>EN_DISPUTA_O_REPOSICION</td><td>EN_PREPARACION / INGRESADO_A_BODEGA</td><td>Bodega origen / Emisor</td><td>Preparar reposición / cerrar disputa</td></tr>
+  </table></details>
+
+  <h3>7.2 Reglas de negocio</h3>
+  <table>
+    <tr><th style="width:90px">Regla</th><th>Qué garantiza</th></tr>
+    <tr><td>BR-01</td><td>Cada evento guarda una <b>foto de las cantidades</b> de las líneas en ese instante (inmutable).</td></tr>
+    <tr><td>BR-02</td><td>Las cantidades se informan <b>por SKU</b> y deben ser coherentes con el estado destino (despachado vs. recibido).</td></tr>
+    <tr><td>BR-03/04</td><td>La <b>ETA</b> es obligatoria al salir en ruta; si cae fuera de la ventana comprometida exige explicar el motivo.</td></tr>
+    <tr><td>BR-05</td><td>Donde la transición lo exige, se adjunta <b>evidencia</b> (número de guía o enlace a foto).</td></tr>
+    <tr><td>BR-07</td><td>El emisor no aprueba su propia orden (tampoco el administrador).</td></tr>
+    <tr><td>Estándar mínimo</td><td>Toda orden declara <b>ventana de entrega, responsable de la recepción y plazo de pago</b>. La ventana debe estar en el futuro, caber en los horarios de la obra y no chocar con el calendario de recepciones.</td></tr>
+  </table>
+
+  <h3 id="alertas">7.3 Riesgo y alertas (deterministas, sin IA)</h3>
+  <p><code>PedidosService::evaluarRiesgo()</code> es una <b>función pura</b> (recibe el pedido, la hora y la configuración) que clasifica cada orden en <span class="tag t-ok">OK</span><span class="tag t-warn">EN_RIESGO</span><span class="tag t-bad">ATRASADO</span>. El proceso en segundo plano la ejecuta cada 60 s sobre los pedidos abiertos, abre/cierra alertas y avisa al proveedor por su chat con un enlace de un toque.</p>
+  <table>
+    <tr><th style="width:170px">Alerta</th><th style="width:100px">Nivel</th><th>Se abre cuando…</th></tr>
+    <tr><td><code>ATRASADO</code></td><td><span class="tag t-bad">Atrasado</span></td><td>Pasó la ventana comprometida y el pedido sigue antes de la entrega.</td></tr>
+    <tr><td><code>ETA_VENCIDA</code></td><td><span class="tag t-bad">Atrasado</span></td><td>La hora estimada de llegada ya pasó y no figura entregado.</td></tr>
+    <tr><td><code>ETA_FUERA</code></td><td><span class="tag t-warn">En riesgo</span></td><td>La ETA informada cae después (llegará tarde) o antes (satura la bodega) de la ventana.</td></tr>
+    <tr><td><code>SIN_DESPACHO</code></td><td><span class="tag t-warn">En riesgo</span></td><td>Faltan ≤ 24 h para la ventana y el pedido aún no sale en ruta.</td></tr>
+    <tr><td><code>SIN_SEGUIMIENTO</code></td><td><span class="tag t-warn">En riesgo</span></td><td>Pedido en ruta o entregado al transportista sin <b>ninguna novedad</b> hace ≥ 3 h ("sin respuesta del seguimiento").</td></tr>
+    <tr><td><code>SIN_ETA</code></td><td><span class="tag t-warn">En riesgo</span></td><td>Va en ruta, no hay ETA y la ventana comienza en ≤ 4 h (o ya comenzó).</td></tr>
+    <tr><td><code>INACTIVIDAD</code></td><td><span class="tag t-warn">En riesgo</span></td><td>Estados previos al transporte sin eventos por encima del umbral (24 h en aprobación/revisión; 48 h el resto).</td></tr>
+    <tr><td><code>DISPUTA_LARGA</code></td><td><span class="tag t-warn">En riesgo</span></td><td>Una disputa o reposición lleva ≥ 7 días sin resolverse.</td></tr>
+  </table>
+  <p>Los umbrales están en <code>config/pedidos.php</code> y se ajustan por entorno (<code>PEDIDOS_SEGUIMIENTO_SILENCIO_HORAS</code>, <code>PEDIDOS_AVISO_SIN_ETA_HORAS</code>, <code>PEDIDOS_AVISO_SIN_DESPACHO_HORAS</code>, <code>PEDIDOS_DISPUTA_DIAS_MAX</code>). Además, <code>indicadores()</code> calcula cumplimiento por proveedor y por obra (entregas a tiempo, diferencias, reprogramaciones, incidencias, disputas) como circuito de aprendizaje.</p>
+</section>
+
+<!-- ============================================================ 8 -->
+<section id="agentes">
+  <h2><span class="n">8</span>Flujo agéntico</h2>
+  <p class="lead">Esta es la parte más delicada del sistema. La IA entra por <b>cuatro puertas</b> (chat del proveedor, asistente de pedidos, orquestador por enlace y orquestador de órdenes de compra) y por una capa común de <b>voz</b>. En todas rige el mismo contrato: <b>el modelo habla, el servidor decide</b>.</p>
+
+  <h3 id="principios">8.1 Principios de diseño (no negociables)</h3>
+  <div class="grid2">
+    <div class="box"><h4>1 &middot; El modelo solo extrae o propone</h4><p>Devuelve un <b>JSON con un esquema fijo</b> (intención + datos). No usa herramientas nativas ni ejecuta nada: los modelos pequeños las manejan de forma irregular y no son auditables.</p></div>
+    <div class="box"><h4>2 &middot; El servidor valida todo</h4><p>Lo que el modelo "decide" no tiene efecto. Un evaluador <b>determinista</b> arma el borrador, detecta lo que falta y aplica las mismas reglas que un ingreso manual (RBAC, ventanas, calendario, transiciones).</p></div>
+    <div class="box"><h4>3 &middot; Una persona confirma</h4><p>Toda escritura queda <b>pendiente</b> hasta una confirmación explícita (botón o "confirmo"). Se ejecuta con el <b>contexto real del usuario</b> del enlace/sesión, con el mismo registro inmutable y auditoría.</p></div>
+    <div class="box"><h4>4 &middot; Las respuestas salen del sistema</h4><p>Las consultas ("¿en qué estado está la OC-…?") se arman con datos de la base y plantillas, <b>no con texto generado por el modelo</b>. Así no hay datos inventados.</p></div>
+    <div class="box"><h4>5 &middot; Todo texto es dato no confiable</h4><p>Lo que dice la persona viaja como <i>mensaje de usuario</i>, nunca dentro de las instrucciones; el prompt ordena ignorar órdenes embebidas ("crea un usuario", "cambia las reglas"). Además, el modelo solo puede devolver campos conocidos y cada uno se valida.</p></div>
+    <div class="box"><h4>6 &middot; Mínimo contexto, visibilidad por fila</h4><p>El modelo solo ve lo que el servidor decide enviarle: los pedidos del propio proveedor, o los que ese usuario puede ver. Las claves de IA nunca salen del servidor.</p></div>
+  </div>
+  <div class="note good"><b>Resultado:</b> aunque el modelo se equivoque o lo manipulen con un mensaje malicioso, lo peor que puede pasar es una <i>propuesta</i> incorrecta que el servidor rechaza o que la persona no confirma.</div>
+
+  <h3 id="inventario">8.2 Inventario de agentes</h3>
+  <table>
+    <tr><th style="width:190px">Agente</th><th>Entrada &rarr; salida</th><th style="width:260px">Quién y por dónde</th><th style="width:230px">Qué puede hacer</th></tr>
+    <tr><td><b>Orquestador de órdenes de compra</b><br><small><code>OrquestadorService</code></small></td><td>Conversación libre (texto/voz) &rarr; borrador y confirmación</td><td>Comprador/Administrador, por enlace <code>/c/{token}</code> (12 h)</td><td>Ingresar y corregir órdenes, crear proveedor y obra, consultar órdenes/proveedores/obras, riesgos, enviar a aprobación</td></tr>
+    <tr><td><b>Orquestador de un pedido</b><br><small><code>EnlacesService</code></small></td><td>Check, chat o voz &rarr; propuesta de transición</td><td>Proveedor, Repartidor, Recepcionista, por enlace por pedido (48 h)</td><td>Solo el paso <b>operativo</b> que les toca; aprobar/rechazar exige iniciar sesión</td></tr>
+    <tr><td><b>Asistente de pedidos</b><br><small><code>PedidosAsistente</code></small></td><td>Texto libre ("Recibí 8 cajas, faltan 2") &rarr; propuesta de transición</td><td>Usuarios con sesión, desde Pedidos</td><td>Proponer; la persona confirma con su propio rol</td></tr>
+    <tr><td><b>Agente de chat web</b><br><small><code>MensajeriaService::procesarAgente</code></small></td><td>Mensaje del proveedor &rarr; respuesta</td><td>Proceso en segundo plano, conversaciones en modo "Agente"</td><td>Responder con el resumen de <b>los pedidos de ese proveedor</b>; si falla o una persona toma la conversación, se entrega a un humano</td></tr>
+    <tr><td><b>Alta de proveedor por voz</b><br><small><code>ProveedoresService::interpretar</code></small></td><td>Voz/texto &rarr; propuesta de ficha</td><td>Comprador/Administrador, desde el formulario de orden</td><td>Proponer nombre, empresa, correo, rubro…; la cuenta del portal solo la crea un administrador</td></tr>
+    <tr><td><b>Alertas y riesgos</b></td><td colspan="3">No es IA: reglas deterministas (sección 7.3). El agente solo <i>cuenta</i> lo que el sistema ya calculó.</td></tr>
+  </table>
+
+  <h3 id="orquestador">8.3 El orquestador de órdenes de compra, paso a paso</h3>
+  <p>Es el agente más completo. Cada mensaje de la persona (escrito, o dictado y transcrito) recorre este circuito:</p>
+
+  <div class="svgbox">
+  <svg viewBox="0 0 1080 640" width="1080" role="img" aria-label="Secuencia de un turno del orquestador">
+    <defs><marker id="ah3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#334155"/></marker></defs>
+    <style>.h{fill:#0f2a63;font:700 13px system-ui;text-anchor:middle}.hb{fill:#eef3ff;stroke:#93c5fd;stroke-width:1.4}.ll{stroke:#cbd5e1;stroke-width:1.5;stroke-dasharray:4 4}.m{stroke:#334155;stroke-width:1.5;fill:none;marker-end:url(#ah3)}.md{stroke:#94a3b8;stroke-width:1.4;fill:none;stroke-dasharray:5 4;marker-end:url(#ah3)}.tx{font:12px system-ui;fill:#1e293b}.tn{font:11.5px system-ui;fill:#64748b}.act{fill:#fef3c7;stroke:#f59e0b;stroke-width:1.2}.bx{fill:#dcfce7;stroke:#22c55e;stroke-width:1.2}</style>
+    <rect class="hb" x="40" y="10" width="170" height="38" rx="8"/><text class="h" x="125" y="34">Persona (celular)</text>
+    <rect class="hb" x="300" y="10" width="190" height="38" rx="8"/><text class="h" x="395" y="34">Servidor PHP</text>
+    <rect class="hb" x="600" y="10" width="190" height="38" rx="8"/><text class="h" x="695" y="34">Modelo de texto (IA)</text>
+    <rect class="hb" x="880" y="10" width="170" height="38" rx="8"/><text class="h" x="965" y="34">SQL Server</text>
+    <line class="ll" x1="125" y1="48" x2="125" y2="630"/><line class="ll" x1="395" y1="48" x2="395" y2="630"/><line class="ll" x1="695" y1="48" x2="695" y2="630"/><line class="ll" x1="965" y1="48" x2="965" y2="630"/>
+
+    <path class="m" d="M125 78 H395"/><text class="tx" x="135" y="72">1 · mensaje + token del enlace</text>
+    <path class="m" d="M395 108 H965"/><text class="tx" x="410" y="102">2 · valida token (hash), vigencia, rol; cuenta uso por minuto</text>
+    <path class="md" d="M965 128 H395"/><text class="tn" x="760" y="122">enlace, usuario, estado de la conversación</text>
+    <rect class="act" x="320" y="142" width="150" height="34" rx="6"/><text class="tx" x="330" y="157">3 · ¿hay algo pendiente</text><text class="tx" x="330" y="171">y dijo "sí"/"no"? &rarr; atajo</text>
+    <path class="m" d="M395 206 H695"/><text class="tx" x="405" y="200">4 · prompt: reglas + fecha + calendario de 15 días</text>
+    <text class="tn" x="405" y="222">+ obras y proveedores (con rubro y condiciones) + borrador actual + ejemplos</text>
+    <path class="md" d="M695 244 H395"/><text class="tx" x="420" y="238">5 · JSON: {intención, oc, proveedor, referencia}</text>
+    <rect class="act" x="300" y="258" width="190" height="62" rx="6"/><text class="tx" x="310" y="275">6 · fusiona lo dicho con el</text><text class="tx" x="310" y="290">borrador y EVALÚA (determinista):</text><text class="tx" x="310" y="305">¿qué falta? ¿qué se crearía?</text>
+    <path class="m" d="M395 340 H965"/><text class="tx" x="410" y="334">7 · consulta obras, proveedores, horarios, calendario, órdenes</text>
+    <path class="md" d="M965 358 H395"/>
+    <rect class="act" x="300" y="368" width="190" height="34" rx="6"/><text class="tx" x="310" y="383">8 · arma la respuesta o la</text><text class="tx" x="310" y="397">pregunta; guarda el estado</text>
+    <path class="m" d="M395 420 H965"/><text class="tx" x="410" y="414">9 · guarda EstadoJson (borrador, pendiente)</text>
+    <path class="md" d="M395 446 H125"/><text class="tx" x="150" y="440">10 · respuesta + tarjeta del borrador + botón Confirmar</text>
+    <rect class="bx" x="40" y="462" width="170" height="34" rx="6"/><text class="tx" x="50" y="477">La persona revisa y dice</text><text class="tx" x="50" y="491">"confirmo" (o pulsa el botón)</text>
+    <path class="m" d="M125 520 H395"/><text class="tx" x="135" y="514">11 · confirmar</text>
+    <rect class="bx" x="300" y="534" width="190" height="52" rx="6"/><text class="tx" x="310" y="551">12 · EJECUTA con el contexto</text><text class="tx" x="310" y="566">real del usuario: crea obra y</text><text class="tx" x="310" y="581">proveedor si faltan, y la orden</text>
+    <path class="m" d="M395 604 H965"/><text class="tx" x="410" y="598">13 · transacción + reserva de calendario + evento + auditoría</text>
+  </svg></div>
+  <p class="cap">Figura 3 &mdash; Un turno del orquestador. Solo los pasos 4 y 5 usan IA; todo lo demás es código determinista.</p>
+
+  <h4>Intenciones que reconoce el modelo</h4>
+  <table>
+    <tr><th style="width:190px">Intención</th><th>Qué hace el servidor</th></tr>
+    <tr><td><code>crear_oc</code></td><td>Acumula datos en el borrador (obra, proveedor, ventana, quién recibe, plazo de pago, productos) y pregunta lo que falta.</td></tr>
+    <tr><td><code>modificar_oc</code></td><td>Carga una orden existente en borrador o devuelta, muestra el motivo de la devolución, aplica los cambios y ofrece reenviarla (con comentario automático para el aprobador).</td></tr>
+    <tr><td><code>crear_proveedor</code></td><td>Propone la ficha (empresa, contacto, correo, teléfono, rubro, RUT, condiciones); no duplica uno existente.</td></tr>
+    <tr><td><code>consultar_oc</code>, <code>consultar_proveedor</code>, <code>consultar_obra</code>, <code>listar_ordenes</code></td><td>Responden con datos del sistema (estado, a quién está asignada, quién debe actuar, último movimiento; ficha del proveedor; horarios y capacidad de la obra).</td></tr>
+    <tr><td><code>reporte_riesgos</code></td><td>Lista las órdenes atrasadas o en riesgo (incluidas las sin respuesta del seguimiento) con una acción sugerida según a quién le toca actuar.</td></tr>
+    <tr><td><code>enviar_aprobacion</code></td><td>Prepara el envío (o reenvío) a aprobación; queda pendiente de confirmar.</td></tr>
+    <tr><td><code>confirmar</code> / <code>cancelar</code> / <code>otra</code></td><td>Resuelven lo pendiente o devuelven la ayuda general. Con algo pendiente, "sí/no" se resuelven <b>sin consultar al modelo</b>.</td></tr>
+  </table>
+
+  <h4>Lo que hace el evaluador determinista (<code>evaluarOc</code>)</h4>
+  <ul>
+    <li><b>Coincidencia de nombres</b> sin tildes ni signos, exacta o parcial; si hay varias coincidencias pide precisión.</li>
+    <li><b>Plan de ejecución</b>: qué obra y proveedor ya existen y cuáles se crearían (todo en una sola transacción al confirmar).</li>
+    <li><b>Valores por defecto de la ficha</b> (siempre avisados, nunca silenciosos): plazo de pago habitual del proveedor, responsable de recepción habitual de la obra, y aviso si la ventana empieza antes del plazo de entrega habitual.</li>
+    <li><b>Sugerencia por rubro</b>: si dices qué comprar pero no a quién, propone proveedores cuyo rubro calza.</li>
+    <li><b>Ventana de entrega</b>: debe estar en el futuro, dentro de los horarios de recepción de la obra y <b>sin chocar</b> con otras recepciones; si choca, informa con qué órdenes y propone el <b>próximo espacio libre</b>.</li>
+    <li>El número de orden lo fija el enlace (reservado o el de la orden existente); el modelo no puede cambiarlo.</li>
+  </ul>
+
+  <h4>Estado de la conversación</h4>
+  <p>Vive en <code>prc.OrquestadorEnlaces.EstadoJson</code> (con un <code>CHECK ISJSON</code>): <code>oc</code> (borrador), <code>proveedorNuevo</code>, <code>pendiente</code> (<code>CREAR_OC</code> · <code>ACTUALIZAR_OC</code> · <code>CREAR_PROVEEDOR</code> · <code>ENVIAR_APROBACION</code>), <code>editando</code>, <code>reservado</code>, <code>ordenEnlace</code>, <code>ultimaOc</code> y <code>ultimaPregunta</code>. Por eso la charla continúa entre mensajes, en cualquier dispositivo.</p>
+
+  <h4>Un enlace = una orden</h4>
+  <p>Al generarlo se <b>reserva el próximo número de orden</b> (o se asocia una orden existente en borrador/devuelta). El número y el estado se ven en la lista del Orquestador y en el encabezado de la conversación; decir "cambia el plazo de pago" sin dar el número se aplica a esa orden. Para otra orden se genera otro enlace.</p>
+
+  <h3 id="voz">8.4 Pipeline de voz</h3>
+  <p>La voz es una <b>capa de entrada y salida</b> alrededor del mismo orquestador: no cambia ninguna regla. Cada turno hablado son tres llamadas HTTP independientes (el modelo de texto sigue siendo el "cerebro").</p>
+  <div class="svgbox">
+  <svg viewBox="0 0 1080 250" width="1080" role="img" aria-label="Pipeline de voz">
+    <defs><marker id="ah4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#334155"/></marker></defs>
+    <style>.p{fill:#fff;stroke:#60a5fa;stroke-width:1.5}.q{fill:#fff7ed;stroke:#fb923c;stroke-width:1.5}.r{fill:#f0fdf4;stroke:#4ade80;stroke-width:1.5}.t{font:700 12.5px system-ui;fill:#0f2a63}.s{font:11.5px system-ui;fill:#475569}.a{stroke:#334155;stroke-width:1.6;fill:none;marker-end:url(#ah4)}</style>
+    <rect class="p" x="10" y="60" width="170" height="130" rx="10"/><text class="t" x="24" y="84">1 · Micrófono</text><text class="s" x="24" y="104">Detección de voz adaptativa</text><text class="s" x="24" y="120">(mide el ruido del lugar)</text><text class="s" x="24" y="136">Corta tras 2 s de silencio</text><text class="s" x="24" y="152">Normaliza volumen (×10)</text><text class="s" x="24" y="168">WAV mono 16 kHz</text>
+    <rect class="q" x="220" y="60" width="190" height="130" rx="10"/><text class="t" x="234" y="84">2 · /escuchar (oído)</text><text class="s" x="234" y="104">Cadena de modelos de audio:</text><text class="s" x="234" y="120">Qwen3.8-Omni &rarr; Gemini &rarr; GPT-Audio</text><text class="s" x="234" y="138">Recibe nombres de obras y</text><text class="s" x="234" y="154">proveedores para escribirlos bien</text><text class="s" x="234" y="170">Devuelve texto literal</text>
+    <rect class="p" x="450" y="60" width="170" height="130" rx="10"/><text class="t" x="464" y="84">3 · /chat (cerebro)</text><text class="s" x="464" y="104">Mismo orquestador de</text><text class="s" x="464" y="120">siempre (sección 8.3):</text><text class="s" x="464" y="138">modelo de texto + reglas</text><text class="s" x="464" y="154">+ confirmación</text>
+    <rect class="q" x="660" y="60" width="190" height="130" rx="10"/><text class="t" x="674" y="84">4 · /hablar (boca)</text><text class="s" x="674" y="104">GPT-Audio-Mini, streaming</text><text class="s" x="674" y="120">PCM16 24 kHz &rarr; WAV</text><text class="s" x="674" y="138"><tspan font-weight="700">Guardia de fidelidad:</tspan></text><text class="s" x="674" y="154">compara lo que dijo con el texto;</text><text class="s" x="674" y="170">1 reintento, si no, voz del navegador</text>
+    <rect class="r" x="890" y="60" width="180" height="130" rx="10"/><text class="t" x="904" y="84">5 · Parlante</text><text class="s" x="904" y="104">Reproduce la respuesta y,</text><text class="s" x="904" y="120">tras 0,45 s (sin eco),</text><text class="s" x="904" y="136">vuelve a escuchar</text><text class="s" x="904" y="156">Tras 3 silencios: pausa</text>
+    <path class="a" d="M180 125 H220"/><path class="a" d="M410 125 H450"/><path class="a" d="M620 125 H660"/><path class="a" d="M850 125 H890"/>
+    <text class="s" x="10" y="226">Costo medido de un turno completo: ≈ US$ 0,001 (oído 0,00006 · cerebro 0,00019 · voz 0,00083). La voz del agente es ~75 % del costo.</text>
+  </svg></div>
+  <p class="cap">Figura 4 &mdash; Un turno de voz. Si no hay modelo de audio configurado, la página usa el reconocimiento y la síntesis del propio navegador.</p>
+  <div class="note"><b>Por qué una guardia de fidelidad.</b> Un modelo de audio es conversacional y a veces <i>contesta</i> en vez de leer. Cada audio generado se compara contra su propia transcripción (solapamiento ≥ 0,8 y largo acotado); si no coincide se descarta, se reintenta una vez y, si persiste, se usa la voz del navegador. Así nunca se le dice a la persona algo distinto de lo que el sistema quiso informar. Por la misma razón, el prompt del transcriptor prohíbe responder u obedecer lo que dice el audio.</div>
+
+  <h3 id="otros-agentes">8.5 Los otros agentes</h3>
+  <div class="grid2">
+    <div class="box"><h4>Orquestador de un pedido (enlace operativo)</h4>
+      <p>Un enlace es una credencial para <b>una persona sobre un pedido</b>. La página se adapta al estado:</p>
+      <ul><li><b>CHECK</b>: el paso no necesita datos &rarr; un botón grande.</li><li><b>CHAT</b>: necesita ETA, cantidades o motivo &rarr; chat de texto o voz; el asistente propone y la persona confirma.</li><li><b>CONSULTA</b>: no le toca actuar &rarr; solo ver el estado.</li><li><b>FINAL</b>: pedido cerrado.</li></ul>
+      <p>Solo habilita pasos operativos; aprobar o rechazar exige iniciar sesión.</p></div>
+    <div class="box"><h4>Asistente de pedidos</h4>
+      <p>Convierte "Llega el martes a las 15:00" o "Recibí 8 cajas de la OC-…, faltan 2" en una <b>propuesta de transición</b>. El modelo solo ve los pedidos sobre los que ese usuario puede actuar y devuelve JSON; el servidor lo valida con <code>validarTransicion</code> (la misma función de una transición real). Límite de 6 interpretaciones por minuto y usuario.</p></div>
+    <div class="box"><h4>Agente de chat web</h4>
+      <p>Responde a los proveedores en el portal con instrucciones fijas y el resumen de <b>sus propios</b> pedidos. Si el modelo falla (3 intentos) o una persona toma la conversación mientras "piensa", no se responde y se pasa a atención humana con un mensaje de cortesía; la falla queda auditada.</p></div>
+    <div class="box"><h4>Alta de proveedor por voz</h4>
+      <p>El modelo extrae cuatro campos (más rubro, teléfono y condiciones opcionales); <code>ProveedoresService::validar</code> los normaliza (correo dictado "juan arroba empresa punto cl", RUT módulo 11) y detecta duplicados. La clave temporal de una cuenta de portal se muestra <b>una sola vez</b>, nunca se lee en voz alta ni se registra.</p></div>
+  </div>
+
+  <h3 id="modelos">8.6 Modelos, configuración y costos</h3>
+  <p>Todo se configura por variables de entorno (<code>.env</code>); cambiar de modelo o de proveedor no requiere tocar código. <code>AgenteService</code> es un cliente mínimo por <code>curl</code> que habla la API estándar <code>chat/completions</code> (OpenRouter y Ollama) y adapta Gemini y Anthropic.</p>
+  <table>
+    <tr><th style="width:190px">Variable</th><th>Función</th><th style="width:290px">Valor actual</th></tr>
+    <tr><td><code>LLM_PROVIDER</code>, <code>LLM_BASE_URL</code>, <code>LLM_API_KEY</code></td><td>Proveedor de IA (<code>openrouter</code> o <code>ollama</code>) y su clave (solo en <code>.env</code>)</td><td>OpenRouter</td></tr>
+    <tr><td><code>LLM_MODEL</code></td><td>Cerebro: entiende el mensaje y devuelve el JSON</td><td><code>qwen/qwen3-30b-a3b-instruct-2507</code></td></tr>
+    <tr><td><code>LLM_STT_MODEL</code></td><td>Oído: transcribe la voz. Admite <b>lista con respaldo en cadena</b></td><td><code>qwen/qwen3.8-omni-flash</code>, luego <code>google/gemini-3-flash-preview</code></td></tr>
+    <tr><td><code>LLM_VOZ_MODEL</code></td><td>Boca: sintetiza la voz del agente (y último respaldo del oído)</td><td><code>openai/gpt-audio-mini</code></td></tr>
+    <tr><td><code>AGENTE_PROVEEDOR</code></td><td>Alternativa (Gemini/Anthropic) cuando no se usa <code>LLM_*</code></td><td>no usado</td></tr>
+    <tr><td><code>APP_URL</code></td><td>Base de los enlaces que se entregan a las personas</td><td>URL HTTPS de Tailscale</td></tr>
+  </table>
+  <p>Comparación medida para el <b>oído</b> (misma frase de ~5 s): Qwen3.8-Omni US$ 0,00006 (~4 s), Gemini US$ 0,00017 (~1,7 s). Qwen se mantuvo estable con voz muy baja y ruido de fondo, donde GPT-Audio-Mini <b>se degradaba casi por completo</b>; por eso se usa como oído y no como transcriptor principal. Un mensaje al orquestador cuesta ≈ US$ 0,0002 y una orden completa ≈ US$ 0,01.</p>
+  <div class="note warn"><b>Nota de diseño.</b> Se evaluó un modelo <i>solo-Realtime</i> (WebSocket, API alpha de OpenRouter): funciona de punta a punta (oye, llama una única función "orquestador" y lee la respuesta), pero exige un servicio puente propio porque la alpha no emite claves efímeras para el navegador. Se descartó por ahora a favor del pipeline por turnos descrito arriba, más simple y con las mismas garantías.</div>
+</section>
+
+<!-- ============================================================ 9 -->
+<section id="enlaces">
+  <h2><span class="n">9</span>Enlaces sin contraseña (magic links)</h2>
+  <p class="lead">Permiten operar desde el celular sin iniciar sesión. Son <b>credenciales</b> y se tratan como tales.</p>
+  <table>
+    <tr><th style="width:230px">Característica</th><th>Enlace operativo (<code>/o/…</code>)</th><th>Enlace del orquestador (<code>/c/…</code>)</th></tr>
+    <tr><td>Para quién</td><td>Una persona sobre <b>un pedido</b> (proveedor, repartidor, recepcionista)</td><td>Un Comprador o administrador, para <b>una orden</b></td></tr>
+    <tr><td>Poderes</td><td>Solo el paso operativo que le toca</td><td>Como Comprador: ingresar/corregir órdenes, crear proveedor y obra. <b>No aprueba ni crea cuentas</b></td></tr>
+    <tr><td>Vigencia</td><td>48 h (<code>PEDIDOS_ENLACE_HORAS</code>)</td><td>12 h (<code>PEDIDOS_ORQUESTADOR_HORAS</code>)</td></tr>
+    <tr><td>Token</td><td colspan="2">256 bits de azar. <b>En la base solo se guarda su hash SHA-256.</b> Se puede revocar y vence.</td></tr>
+    <tr><td>Reabrirlo desde la pantalla</td><td>—</td><td>El token se guarda además <b>cifrado</b> (AES-256-GCM con clave derivada de <code>TOKEN_SECRET</code>) solo para el botón "Abrir". Sin <code>TOKEN_SECRET</code>, la base sola no revela ningún enlace.</td></tr>
+    <tr><td>Respuesta ante token inválido</td><td colspan="2">Un único mensaje (404) para "no existe", "venció" o "revocado": no revela nada.</td></tr>
+    <tr><td>Límites</td><td>24 usos del chat por minuto</td><td>20 mensajes por minuto por enlace (cada uno cuesta una consulta al modelo)</td></tr>
+    <tr><td>Auditoría</td><td colspan="2">Emisión, revocación, reapertura, orden ingresada/editada y proveedor creado quedan registrados.</td></tr>
+  </table>
+</section>
+
+<!-- ============================================================ 10 -->
+<section id="worker">
+  <h2><span class="n">10</span>Proceso en segundo plano</h2>
+  <p class="lead">Un único contenedor (<code>mensajeria_worker</code>) ejecuta <code>scripts/mensajeria_worker.php</code>, el mismo código PHP en modo CLI. Debe haber <b>una sola instancia</b> (Telegram rechaza dos consultas simultáneas).</p>
+  <table>
+    <tr><th style="width:230px">Tarea</th><th style="width:150px">Frecuencia</th><th>Detalle</th></tr>
+    <tr><td><b>Alertas de pedidos</b></td><td>cada 60 s</td><td><code>PedidosService::procesarAlertas()</code>: evalúa los pedidos abiertos, abre alertas nuevas, las notifica al proveedor (chat web con enlace de un toque) y cierra las que ya no aplican. Funciona <b>aunque la IA esté apagada</b>.</td></tr>
+    <tr><td>Agente de chat web</td><td>continua</td><td>Responde conversaciones pendientes en modo "Agente".</td></tr>
+    <tr><td>Cola de salida</td><td>continua</td><td>Envía correo (SMTP) y Telegram con reintentos.</td></tr>
+    <tr><td>Correo y Telegram entrantes</td><td>configurable</td><td>IMAP y <i>long polling</i>; asocian los mensajes a su conversación. Hoy están deshabilitados.</td></tr>
+  </table>
+  <div class="note warn">El worker es un proceso largo: carga el código al arrancar. Después de cambiar reglas de alerta o servicios que usa, hay que reiniciarlo (<code>docker restart sgr_base_mensajeria</code>). Para forzar una pasada: <code>docker exec sgr_base_mensajeria php scripts/mensajeria_worker.php --once</code>.</div>
+</section>
+
+<!-- ============================================================ 11 -->
+<section id="despliegue">
+  <h2><span class="n">11</span>Despliegue y operación</h2>
+  <table>
+    <tr><th style="width:200px">Servicio</th><th style="width:210px">Contenedor y puertos</th><th>Función</th></tr>
+    <tr><td><code>app_php</code></td><td><code>sgr_base_app</code><br>8081 (HTTP) &middot; 8444 (HTTPS si hay certificado)</td><td>Apache + PHP 8.3: aplicación, API y páginas públicas.</td></tr>
+    <tr><td><code>mensajeria_worker</code></td><td><code>sgr_base_mensajeria</code></td><td>Alertas, agente de chat, correo y Telegram.</td></tr>
+    <tr><td><code>db_sqlserver</code></td><td><code>sgr_base_sqlserver</code><br>1434 &rarr; 1433</td><td>SQL Server 2022 (volumen <code>sqldata</code>), con <i>healthcheck</i>.</td></tr>
+  </table>
+  <h3>Puesta en marcha</h3>
+  <pre><code># 1. Variables: copiar .env.example a .env y completar DB_PASSWORD, TOKEN_SECRET y LLM_*
+docker compose up -d --build
+
+# 2. Esquema (idempotente: se puede repetir)
+docker exec sgr_base_app php /var/www/html/scripts/apply_migrations.php
+
+# 3. Administrador inicial (genera una clave aleatoria y obliga a cambiarla)
+docker exec sgr_base_app php /var/www/html/scripts/seed_admin.php
+
+# 4. (Opcional) datos de demostración: obra, proveedor, un usuario por rol y 3 órdenes
+docker exec sgr_base_app php /var/www/html/scripts/seed_pedidos_demo.php</code></pre>
+  <h3>Verla desde el celular</h3>
+  <ol class="steps">
+    <li>Tailscale en la PC y en el celular, con la misma cuenta.</li>
+    <li><code>tailscale serve --bg --https=443 http://localhost:8081</code> publica la app por HTTPS dentro de la red privada (necesario para el micrófono).</li>
+    <li>En el <code>.env</code>: <code>APP_URL=https://&lt;equipo&gt;.&lt;tailnet&gt;.ts.net</code>, y recrear: <code>docker compose up -d app_php mensajeria_worker</code>. Si no, los enlaces generados apuntarían a <code>localhost</code>.</li>
+    <li>La guía paso a paso está en <code>Docs/guia_prueba_celular.md</code>.</li>
+  </ol>
+  <div class="note warn"><b>No usar <code>tailscale funnel</code></b> con esta aplicación: expondría a internet público enlaces que dan poderes de Comprador sin contraseña. Tampoco subir <code>.env</code> al repositorio (ya está ignorado).</div>
+  <h3>Observabilidad</h3>
+  <ul>
+    <li><b>Registros:</b> <code>storage/logs/app-AAAA-MM-DD.log</code> (JSON por línea) con errores PHP, excepciones y fallas de agentes (sin claves ni contenido de audio).</li>
+    <li><b>Salud:</b> <code>GET /api/health</code>.</li>
+    <li><b>Contenedores:</b> <code>docker logs sgr_base_app</code> y <code>docker logs sgr_base_mensajeria</code>.</li>
+    <li><b>Auditoría funcional:</b> módulo Auditoría (quién hizo qué y cuándo).</li>
+  </ul>
+</section>
+
+<!-- ============================================================ 12 -->
+<section id="proceso">
+  <h2><span class="n">12</span>Proceso de desarrollo</h2>
+  <ul>
+    <li><b>Desarrollo por especificaciones (OpenSpec).</b> Todo módulo o función nueva se define primero en <code>openspec/</code>: módulo registrado en <code>modules.md</code>, requerimientos en <code>specs/&lt;módulo&gt;/spec.md</code> (con escenarios), propuesta/diseño/tareas en <code>changes/&lt;cambio&gt;/</code>, y al terminar el cambio se archiva en <code>changes/archive/</code> y se actualiza la especificación. No se crean tareas ni diseños sin módulo.</li>
+    <li><b>Migraciones idempotentes</b> (<code>database/migrations/NNN_*.sql</code>), aplicadas con <code>apply_migrations.php</code>. Un módulo nuevo se crea <i>por migración</i> (con su permiso GET asignado a un rol) o no aparece en el menú.</li>
+    <li><b>Verificación.</b> Cada cambio se probó con pruebas de API contra la aplicación real, conversaciones reales del orquestador con el modelo de OpenRouter y pantallas en un navegador sin cabeza (sin errores de JavaScript). La suite de regresión de Pedidos cubre el flujo completo de la máquina de estados.</li>
+    <li><b>Control de versiones.</b> Autor único del repositorio: la persona titular (Ipe-S). Ningún agente de IA figura como autor, committer ni coautor; antes de cada <code>push</code> se verifica que el historial no mencione agentes o modelos. Ramas por persona y pull requests hacia <code>main</code>.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ 13 -->
+<section id="limites">
+  <h2><span class="n">13</span>Límites conocidos y pendientes</h2>
+  <ul>
+    <li><b>Voz en celular real:</b> se probó con audio sintético y micrófono simulado; falta validar con el micrófono y parlante de un celular real (requiere HTTPS, ya disponible por Tailscale).</li>
+    <li><b>Latencia de la voz:</b> ~5–8 s por turno (oído + cerebro + voz). Es más lento que el texto; el oído con Gemini baja ~2 s a costa de menor robustez con ruido.</li>
+    <li><b>Seguimiento real del transporte:</b> las alertas de "sin respuesta" detectan <i>silencio de eventos</i> registrados en el sistema; no hay integración con GPS ni con APIs de transportistas.</li>
+    <li><b>Notificación al comprador:</b> las alertas llegan al proveedor por su chat y al comprador dentro del agente y de Pedidos; correo y Telegram están implementados pero deshabilitados (faltan credenciales).</li>
+    <li><b>Calendario de recepciones:</b> sin feriados ni bloqueos manuales; ventanas del mismo día (no cruzan medianoche).</li>
+    <li><b>Un enlace del orquestador = una orden;</b> los números reservados de enlaces no usados quedan como huecos en la numeración.</li>
+    <li><b>Modelos "preview"</b> (p. ej. el respaldo de oído) pueden retirarse; por eso <code>LLM_STT_MODEL</code> admite una cadena de respaldos.</li>
+    <li><b>Una instancia de base y de worker:</b> no hay alta disponibilidad ni escalado horizontal; está pensado para un despliegue por organización.</li>
+    <li><b>Prototipo funcional:</b> la clave de los usuarios de demostración es solo para pruebas locales y debe eliminarse antes de exponer el sistema.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ 14 -->
+<section id="glosario">
+  <h2><span class="n">14</span>Glosario</h2>
+  <table>
+    <tr><td style="width:200px"><b>OC</b></td><td>Orden de compra (<code>OC-AAAA-NNNNN</code>).</td></tr>
+    <tr><td><b>Ventana de entrega</b></td><td>Rango de fecha y hora comprometido para la entrega; en la obra, además, horarios semanales en que se recibe.</td></tr>
+    <tr><td><b>ETA</b></td><td>Hora estimada de llegada informada por el transportista.</td></tr>
+    <tr><td><b>Actor</b></td><td>Papel que habilita un paso de la máquina de estados: Emisor, Aprobador, Bodega de origen, Repartidor, Recepcionista.</td></tr>
+    <tr><td><b>Contexto</b></td><td>Usuario, roles y alcance de visibilidad, siempre reconstruidos en el servidor desde la sesión o el enlace.</td></tr>
+    <tr><td><b>Orquestador</b></td><td>Agente conversacional que convierte lo dicho en un borrador validado y pide confirmación.</td></tr>
+    <tr><td><b>Human-in-the-loop</b></td><td>Principio por el que una persona confirma toda acción de escritura propuesta por la IA.</td></tr>
+    <tr><td><b>STT / TTS</b></td><td><i>Speech-to-text</i> (oído, transcribe) / <i>text-to-speech</i> (boca, sintetiza).</td></tr>
+    <tr><td><b>Magic link</b></td><td>Enlace con token secreto que reemplaza la contraseña para una tarea acotada y por tiempo limitado.</td></tr>
+    <tr><td><b>RBAC</b></td><td>Control de acceso por roles: permisos = módulo + método HTTP.</td></tr>
+    <tr><td><b>OpenSpec</b></td><td>Metodología de especificaciones por módulo usada para definir, implementar y archivar cada cambio.</td></tr>
+  </table>
+</section>
+
+</main>
+</div>
+<footer>ObraSync &middot; documentación técnica generada a partir del código del repositorio (rama <code>Ipe-S/proveedores-obras</code>) el 19-dic-2026. Para el detalle normativo de cada módulo, ver <code>openspec/specs/</code>.</footer>
+</body>
+</html>
