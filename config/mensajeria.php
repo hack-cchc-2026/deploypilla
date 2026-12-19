@@ -35,6 +35,7 @@ $agenteModeloDef = $agenteProv === 'gemini' ? 'gemini-3.5-flash-lite' : 'claude-
 
 // Voz con un modelo de audio (solo OpenRouter): con clave y LLM_VOZ_MODEL; si no, la página usa la voz del navegador
 $vozModelo = trim((string) getenv('LLM_VOZ_MODEL'));
+$vozStt    = trim((string) getenv('LLM_STT_MODEL'));   // opcional: modelo que transcribe lo que dice la persona (si falta, el de voz)
 $vozVoz    = preg_match('/^[a-z]{3,12}$/', (string) getenv('LLM_VOZ_VOZ')) ? (string) getenv('LLM_VOZ_VOZ') : 'alloy';
 
 return [
@@ -69,6 +70,7 @@ return [
         'voz' => [
             'habilitado' => $usaLlm && $llmProveedor === 'openrouter' && $llmClave !== '' && $vozModelo !== '',
             'modelo'     => $vozModelo,
+            'modelo_stt' => $vozStt,
             'voz'        => $vozVoz,
         ],
     ],

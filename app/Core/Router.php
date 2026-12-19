@@ -185,6 +185,7 @@ class Router
         $this->addRoute('DELETE', '/api/orquestador', 'App\\Controllers\\OrquestadorController', 'revocar');
         $this->addRoute('POST', '/api/orquestador/enlace', 'App\\Controllers\\OrquestadorController', 'emitir');
         $this->addRoute('GET', '/api/orquestador/abrir', 'App\\Controllers\\OrquestadorController', 'abrir');
+        $this->addRoute('GET', '/api/orquestador/ordenes', 'App\\Controllers\\OrquestadorController', 'ordenes');
         $this->addRoute('GET', '/c/{token}', 'App\\Controllers\\OrquestadorController', 'pagina');
         $this->addRoute('POST', '/api/orquestador/estado', 'App\\Controllers\\OrquestadorController', 'estado');
         $this->addRoute('POST', '/api/orquestador/chat', 'App\\Controllers\\OrquestadorController', 'chat');

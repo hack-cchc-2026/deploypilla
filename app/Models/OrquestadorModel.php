@@ -19,13 +19,15 @@ class OrquestadorModel
         $this->db = Database::getInstance();
     }
 
-    public function crearEnlace(string $idUsuario, ?string $etiqueta, string $tokenHash, string $expiraEn, ?string $idEmisor, ?string $tokenCifrado = null): int
+    public function crearEnlace(string $idUsuario, ?string $etiqueta, string $tokenHash, string $expiraEn, ?string $idEmisor, ?string $tokenCifrado = null, ?string $numeroOC = null, ?int $idOrden = null): int
     {
         return (int) $this->db->insert('prc.OrquestadorEnlaces', [
             'IdUsuario'       => $idUsuario,
             'Etiqueta'        => $etiqueta,
             'TokenHash'       => $tokenHash,
             'TokenCifrado'    => $tokenCifrado,
+            'NumeroOC'        => $numeroOC,
+            'IdOrdenCompra'   => $idOrden,
             'ExpiraEn'        => $expiraEn,
             'IdUsuarioEmisor' => $idEmisor,
             'UsuarioCreacion' => $idEmisor ?? 'sistema',
@@ -36,7 +38,7 @@ class OrquestadorModel
     public function enlacePorHash(string $tokenHash): ?array
     {
         return $this->db->fetchOne(
-            'SELECT e.IdOrquestadorEnlace, CONVERT(varchar(36), e.IdUsuario) AS IdUsuario, e.ExpiraEn, e.EstadoJson
+            'SELECT e.IdOrquestadorEnlace, CONVERT(varchar(36), e.IdUsuario) AS IdUsuario, e.ExpiraEn, e.EstadoJson, e.NumeroOC, e.IdOrdenCompra
              FROM prc.OrquestadorEnlaces e
              JOIN sis.Usuarios u ON u.IdUsuario = e.IdUsuario AND u.Activo = 1
              WHERE e.TokenHash = :h AND e.Activo = 1 AND e.RevocadoEn IS NULL AND e.ExpiraEn > SYSDATETIMEOFFSET()',
@@ -80,12 +82,14 @@ class OrquestadorModel
             "SELECT TOP (100) e.IdOrquestadorEnlace, e.Etiqueta, e.ExpiraEn, e.RevocadoEn, e.UltimoUsoEn, e.Usos, e.FechaCreacion,
                     CASE WHEN e.EstadoJson IS NULL THEN 0 ELSE 1 END AS TieneBorrador,
                     CASE WHEN e.TokenCifrado IS NULL THEN 0 ELSE 1 END AS PuedeAbrir,
+                    e.NumeroOC, e.IdOrdenCompra, oc.EstadoActual AS EstadoOrden,
                     COALESCE(NULLIF(LTRIM(RTRIM(CONCAT(up.Nombres, N' ', up.Apellidos))), N''), u.Email) AS Usuario,
                     CASE WHEN e.RevocadoEn IS NOT NULL THEN 'REVOCADO'
                          WHEN e.ExpiraEn <= SYSDATETIMEOFFSET() THEN 'VENCIDO' ELSE 'VIGENTE' END AS Estado
              FROM prc.OrquestadorEnlaces e
              JOIN sis.Usuarios u ON u.IdUsuario = e.IdUsuario
              LEFT JOIN sis.UsuariosPerfiles up ON up.IdUsuario = e.IdUsuario
+             LEFT JOIN prc.OrdenesCompra oc ON oc.IdOrdenCompra = e.IdOrdenCompra
              WHERE e.Activo = 1 {$filtro}
              ORDER BY e.IdOrquestadorEnlace DESC",
             $params
@@ -99,6 +103,25 @@ class OrquestadorModel
                     CASE WHEN RevocadoEn IS NULL AND ExpiraEn > SYSDATETIMEOFFSET() THEN 1 ELSE 0 END AS Vigente
              FROM prc.OrquestadorEnlaces WHERE IdOrquestadorEnlace = :id AND Activo = 1',
             [':id' => $id]
+        );
+    }
+
+    /** El enlace pasó a tener su orden (la conversación la ingresó con el número reservado). */
+    public function asociarOrden(int $idEnlace, int $idOrden): void
+    {
+        $this->db->query('UPDATE prc.OrquestadorEnlaces SET IdOrdenCompra = :o WHERE IdOrquestadorEnlace = :id AND IdOrdenCompra IS NULL', [':o' => $idOrden, ':id' => $idEnlace]);
+    }
+
+    /** Órdenes del usuario que todavía se pueden corregir (borrador o devueltas por el aprobador). */
+    public function ordenesEditables(string $idUsuario): array
+    {
+        return $this->db->fetchAll(
+            "SELECT TOP (50) oc.IdOrdenCompra, oc.NumeroOC, oc.EstadoActual, o.Nombre AS Obra, COALESCE(NULLIF(c.Organizacion, N''), c.Nombre) AS Proveedor
+             FROM prc.OrdenesCompra oc
+             JOIN prc.Obras o ON o.IdObra = oc.IdObra JOIN prc.Contactos c ON c.IdContacto = oc.IdProveedor
+             WHERE oc.Activo = 1 AND oc.IdEmisor = :u AND oc.EstadoActual IN ('BORRADOR', 'DEVUELTA_EMISOR')
+             ORDER BY oc.FechaUltimoEvento DESC",
+            [':u' => $idUsuario]
         );
     }
 
