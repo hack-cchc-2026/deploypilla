@@ -30,10 +30,18 @@ class AgenteService
     private int $maxTokens;
     private int $timeout;
     private string $url;
+    private ?self $respaldo = null;
 
     public function __construct(array $cfg)
     {
         $this->proveedor = (string) ($cfg['proveedor'] ?? 'anthropic');
+        if ($this->proveedor === 'openrouter' && !empty($cfg['ollama_modelo'])) {
+            $this->respaldo = new self([
+                'proveedor' => 'ollama', 'api_key' => '',
+                'modelo' => $cfg['ollama_modelo'], 'base_url' => $cfg['ollama_url'],
+                'max_tokens' => $cfg['max_tokens'], 'timeout_seg' => $cfg['timeout_seg'],
+            ]);
+        }
         $this->clave     = (string) $cfg['api_key'];
         $this->modelo    = (string) $cfg['modelo'];
         $this->maxTokens = (int) $cfg['max_tokens'];
@@ -97,6 +105,24 @@ TXT;
             throw new MensajeriaException('No hay mensajes a los que responder.', 422, true);
         }
 
+        if (!$this->respaldo) return $this->solicitar($instrucciones, $mensajes, $json);
+        if ($this->clave !== '') {
+            try {
+                $texto = $this->solicitar($instrucciones, $mensajes, $json);
+                if (!$json || is_array(json_decode($texto, true))) return $texto;
+            } catch (MensajeriaException $e) {
+                // El respaldo se ejecuta una sola vez y no recibe la clave de OpenRouter.
+            }
+        }
+        error_log('ObraSync: usando respaldo Ollama para texto.');
+        return $this->respaldo->responder($instrucciones, $mensajes, $json);
+    }
+
+    private function solicitar(string $instrucciones, array $mensajes, bool $json): string
+    {
+        if ($this->proveedor === 'ollama' && str_starts_with($this->modelo, 'qwen3:')) {
+            $instrucciones .= "\n/no_think";
+        }
         if ($this->usaChatEstandar()) {
             $cuerpo = [
                 'model'       => $this->modelo,

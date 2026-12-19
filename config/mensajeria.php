@@ -21,6 +21,7 @@ if ($llmUrl === '') {
         ? 'https://openrouter.ai/api/v1'
         : 'http://host.docker.internal:11434/v1';
 }
+$ollamaModelo = trim((string) getenv('LLM_FALLBACK_MODEL'));
 $usaLlm = in_array($llmProveedor, ['ollama', 'openrouter'], true);
 
 $geminiKey = trim((string) getenv('GEMINI_API_KEY'));
@@ -58,11 +59,13 @@ return [
     // Agente de IA (chat web e interpretación de novedades de pedidos).
     // Fail-closed: sin proveedor, modelo (y clave) no responde nadie automáticamente.
     'agente' => [
-        'habilitado'  => $usaLlm ? ($llmModelo !== '' && ($llmProveedor !== 'openrouter' || $llmClave !== '')) : $agenteKey !== '',
+        'habilitado'  => $usaLlm ? ($llmModelo !== '' && ($llmProveedor !== 'openrouter' || $llmClave !== '' || $ollamaModelo !== '')) : $agenteKey !== '',
         'proveedor'   => $usaLlm ? $llmProveedor : $agenteProv,
         'base_url'    => $usaLlm ? $llmUrl : '',
         'api_key'     => $usaLlm ? ($llmProveedor === 'openrouter' ? $llmClave : '') : $agenteKey,
         'modelo'      => $usaLlm ? $llmModelo : (getenv('AGENTE_MODELO') ?: $agenteModeloDef),
+        'ollama_modelo' => $ollamaModelo,
+        'ollama_url' => getenv('LLM_FALLBACK_URL') ?: 'http://host.docker.internal:11434/v1',
         'max_tokens'  => 700,
         'timeout_seg' => $usaLlm ? max(10, (int) (getenv('LLM_TIMEOUT') ?: 120)) : 30,   // un modelo local puede tardar
         'contexto'    => 20,   // últimos mensajes que se envían como contexto

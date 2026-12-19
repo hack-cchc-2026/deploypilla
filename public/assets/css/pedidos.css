@@ -1,0 +1,42 @@
+.oc-acciones {display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.oc .oc-acciones button {background:white;color:#075e61;font-size:13px;padding:6px 10px}
+.oc-ia {background:#e0f3ef;border:1px solid #b7e3da;padding:16px;border-radius:14px}
+.oc-ia form {display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}
+.oc-ia [role=status]:not(:empty) {white-space:pre-wrap;overflow-wrap:anywhere;background:white;border-radius:10px;padding:14px;margin-top:12px}
+.oc .oc-ia button {background:#075e61;color:white}
+.oc .oc-ia button:disabled {opacity:.55;cursor:wait}
+.oc {font:15px/1.5 system-ui;color:#19334a;background:#f4f7fa;padding:clamp(12px,3vw,36px);border-radius:18px;min-width:0}
+.oc header,.oc-tabs,.oc-filtros:not([hidden]) {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:20px}
+.oc header {justify-content:space-between}
+.oc h2 {font-size:30px;letter-spacing:-1px;margin:0;color:#102f49}
+.oc small {font-size:12px;font-weight:600;color:#527087}
+.oc button,.oc input,.oc select {font:inherit;border:1px solid #d1dee7;background:white;color:#12415c;border-radius:10px;padding:10px 14px;max-width:100%}
+.oc input {flex:1;min-width:min(250px,100%)}
+.oc button {cursor:pointer;font-weight:600}
+.oc button:hover,.oc button[aria-pressed=true] {background:#075e61;color:white}
+.oc-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr));gap:16px}
+.oc-grid button {text-align:left;padding:24px;font-weight:400}
+.oc-grid strong {font-size:18px;line-height:2}
+.oc-scroll {overflow:auto;background:white;border-radius:14px;border:1px solid #dae4ec}
+.oc table {width:100%;border-collapse:collapse;white-space:nowrap;text-align:left;font:inherit}
+.oc th,.oc td {padding:14px 16px;text-align:left;border-bottom:1px solid #edf1f6}
+.oc th {font-size:13px;background:#e6eef4;color:#39516a}
+.oc-tag {display:inline-block;border-radius:24px;background:#e9eff4;padding:4px 10px;font-size:13px;font-weight:650}
+.oc .verde {background:#dbf6ec;color:#036546}
+.oc .azul {background:#e2eeff;color:#1756af}
+.oc .rojo {background:#ffe5e6;color:#9f1f35}
+.oc .ambar {background:#fff1cf;color:#845000}
+.oc dialog {margin:auto;border:0;border-radius:18px;padding:24px;width:min(440px,88vw);max-height:85vh;box-sizing:border-box;color:#19334a;background:white;overflow:auto}
+.oc dialog::backdrop {background:#102f4988}
+.oc ol {padding-left:22px;line-height:2;list-style:disc}
+.oc p {margin:15px 0}
+@media(max-width:700px){
+.oc thead {display:none}
+.oc table,.oc tbody,.oc tr,.oc td {display:block;white-space:normal}
+.oc tr {padding:14px;border-bottom:2px solid #dae4ec}
+.oc td {padding:4px;border:0}
+.oc td:nth-child(3)::before {content:"Despachado: "}
+.oc td:nth-child(5) br {display:none}
+.oc td small {margin-left:5px}
+.oc select {width:100%}
+}

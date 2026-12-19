@@ -16,4 +16,6 @@ Todo requerimiento, diseño y tarea se asigna a uno de estos módulos. Si el mó
 | `proveedores` | Proveedores (administración de la ficha y uso por los agentes) | `/proveedores`, `/api/proveedores` | `prc` | Implementado | [spec](specs/proveedores/spec.md) |
 | `obras` | Obras (administración y ventanas de entrega por obra) | `/obras`, `/api/obras` | `prc` | Implementado | [spec](specs/obras/spec.md) |
 
+| `correo-ai` | Correo y revisión | `/correo-ai` | `prc` | En desarrollo | [spec](changes/correo-ai/specs/correo-ai/spec.md) |
+
 Estados: `Propuesto` → `En desarrollo` → `Implementado` → `Obsoleto`.

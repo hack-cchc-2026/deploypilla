@@ -150,6 +150,8 @@ class Router
         $this->addRoute('GET', '/api/mensajeria/mensajes', 'App\\Controllers\\MensajeriaController', 'mensajes');
         $this->addRoute('POST', '/api/mensajeria/mensajes', 'App\\Controllers\\MensajeriaController', 'enviar');
 
+        $this->addRoute('GET', '/api/correo-ai', 'App\\Controllers\\CorreoAIController', 'index');
+        $this->addRoute('POST', '/api/correo-ai', 'App\\Controllers\\CorreoAIController', 'revisar');
         // Pedidos (trazabilidad de órdenes de compra). Las subrutas heredan el permiso del módulo /pedidos
         // por prefijo (RBACMiddleware); ninguna es pública ni auth-only. La visibilidad por fila y la
         // transición permitida para el rol se verifican además en PedidosService (403).

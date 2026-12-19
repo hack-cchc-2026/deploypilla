@@ -321,7 +321,7 @@ const SGR_Pedidos = {
 
         document.getElementById('ped-panel').innerHTML = `
             <div class="ped-filtros">
-                <input type="search" id="ped-f-q" class="form-control" placeholder="Buscar OC, obra o proveedor" value="${this.esc(f.q)}" maxlength="60">
+                <input type="search" id="ped-f-q" autocomplete="off" name="buscar-orden-compra" class="form-control" placeholder="Buscar OC, obra o proveedor" value="${this.esc(f.q)}" maxlength="60">
                 <select id="ped-f-estado" class="form-control">${opcionesEstado}</select>
                 <select id="ped-f-riesgo" class="form-control">
                     <option value="">Toda situación</option>

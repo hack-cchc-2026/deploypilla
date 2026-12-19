@@ -769,6 +769,15 @@ class MensajeriaService
             return false;
         }
 
+        // Solo consultas privadas de la cuenta vinculada. Los demás chats conservan Mensajería.
+        if ($chatId > 0 && (int)($m['from']['id'] ?? 0) === $chatId && empty($m['from']['is_bot'])) {
+            $respuesta = ConsultaPedidosChat::telegram($chatId, $texto);
+            if ($respuesta !== null) {
+                $tg->enviarMensaje($chatId, $respuesta);
+                return true;
+            }
+        }
+
         // /start <codigo>: vincula el chat con un contacto
         if (preg_match('#^/start(?:@\w+)?(?:\s+(\S+))?$#u', $texto, $mm)) {
             $codigo = $mm[1] ?? '';
@@ -781,7 +790,7 @@ class MensajeriaService
                     $tg->enviarMensaje($chatId, 'El código no es válido o venció. Pide uno nuevo.');
                 }
             } else {
-                $tg->enviarMensaje($chatId, 'Hola. Para vincular tu cuenta envía /start seguido del código que te entregaron.');
+                $tg->enviarMensaje($chatId, "Este chat todavía no está autorizado para consultar pedidos. Tu ID es {$chatId}. Confírmalo con el administrador de ObraSync. Si eres proveedor y tienes un código de contacto, usa /start seguido del código.");
             }
             return false;
         }
