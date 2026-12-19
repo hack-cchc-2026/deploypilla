@@ -19,6 +19,8 @@ const SGR_Router = {
         '/mensajeria': () => SGR_Mensajeria.init(),
         '/pedidos': () => SGR_Pedidos.init(),
         '/orquestador': () => SGR_Orquestador.init(),
+        '/proveedores': () => SGR_Proveedores.init(),
+        '/obras': () => SGR_Obras.init(),
         '/portal': () => SGR_Portal.init(),
     },
 
@@ -31,6 +33,8 @@ const SGR_Router = {
         '/mensajeria': '/assets/js/modules/mensajeria.js',
         '/pedidos': '/assets/js/modules/pedidos.js',
         '/orquestador': '/assets/js/modules/orquestador.js',
+        '/proveedores': '/assets/js/modules/proveedores.js',
+        '/obras': '/assets/js/modules/obras.js',
         '/portal': '/assets/js/modules/portal.js',
     },
 

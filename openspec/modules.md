@@ -13,5 +13,7 @@ Todo requerimiento, diseño y tarea se asigna a uno de estos módulos. Si el mó
 | `mensajeria` | Mensajería (correo, Telegram, chat web, consultas de seguimiento y agente de IA) | `/mensajeria`, `/api/mensajeria/*` | `prc` | Implementado | [spec](specs/mensajeria/spec.md) |
 | `pedidos` | Pedidos (trazabilidad de órdenes de compra) | `/pedidos`, `/api/pedidos/*` | `prc` | Implementado | [spec](specs/pedidos/spec.md) |
 | `orquestador` | Orquestador (órdenes de compra por conversación desde un enlace) | `/orquestador`, `/c/{token}`, `/api/orquestador/*` | `prc` | Implementado | [spec](specs/orquestador/spec.md) |
+| `proveedores` | Proveedores (administración de la ficha y uso por los agentes) | `/proveedores`, `/api/proveedores` | `prc` | Implementado | [spec](specs/proveedores/spec.md) |
+| `obras` | Obras (administración y ventanas de entrega por obra) | `/obras`, `/api/obras` | `prc` | Implementado | [spec](specs/obras/spec.md) |
 
 Estados: `Propuesto` → `En desarrollo` → `Implementado` → `Obsoleto`.

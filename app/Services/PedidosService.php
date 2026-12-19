@@ -553,10 +553,18 @@ class PedidosService
     {
         $puedeCrear = $this->tieneActor($ctx, 'EMISOR');
         $puedeAsignar = $this->tieneActor($ctx, 'BODEGA_ORIGEN');
+        $ventanasObras = (new \App\Models\ObrasModel())->ventanasPorObra();
         return [
-            'obras'       => array_map(fn($o) => ['id' => (int) $o['IdObra'], 'nombre' => $o['Nombre'], 'direccion' => $o['Direccion']], $this->model->obras()),
+            'obras'       => array_map(fn($o) => [
+                'id' => (int) $o['IdObra'], 'nombre' => $o['Nombre'], 'direccion' => $o['Direccion'],
+                'responsable' => $o['ResponsableRecepcion'],
+                'horarios' => ObrasService::describirHorarios($ventanasObras[(int) $o['IdObra']] ?? []),
+            ], $this->model->obras()),
             'proveedores' => $puedeCrear ? array_map(fn($c) => [
                 'id' => (int) $c['IdContacto'], 'nombre' => $c['Nombre'], 'organizacion' => $c['Organizacion'], 'conAcceso' => $c['IdUsuario'] !== null,
+                'rubro' => $c['Rubro'],
+                'condicionPagoDias' => $c['CondicionPagoDias'] !== null ? (int) $c['CondicionPagoDias'] : null,
+                'plazoEntregaDias' => $c['PlazoEntregaDias'] !== null ? (int) $c['PlazoEntregaDias'] : null,
             ], $this->model->proveedores()) : [],
             'repartidores' => $puedeAsignar ? array_map(fn($u) => [
                 'id' => $u['IdUsuario'], 'nombre' => trim((string) $u['Nombre']) !== '' ? trim((string) $u['Nombre']) : $u['Email'], 'email' => $u['Email'],
@@ -619,6 +627,12 @@ class PedidosService
                 $err['ventanaHasta'] = 'La ventana debe terminar después de iniciar.';
             } elseif ($hasta <= self::ahora()) {
                 $err['ventanaHasta'] = 'La ventana de entrega debe estar en el futuro.';
+            } elseif ($idObra > 0 && !isset($err['idObra'])) {
+                // Si la obra define horarios de recepción, la ventana debe caber en uno de ellos
+                $motivo = (new ObrasService())->validarVentana($idObra, $desde, $hasta);
+                if ($motivo !== null) {
+                    $err['ventanaEntrega'] = $motivo;
+                }
             }
         }
 

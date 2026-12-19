@@ -191,6 +191,18 @@ class Router
         $this->addRoute('POST', '/api/orquestador/hablar', 'App\\Controllers\\OrquestadorController', 'hablar');
         $this->addRoute('POST', '/api/orquestador/escuchar', 'App\\Controllers\\OrquestadorController', 'escuchar');
 
+        // Proveedores (administración de la ficha). Protegidas por RBAC sobre /proveedores
+        $this->addRoute('GET', '/api/proveedores', 'App\\Controllers\\ProveedoresController', 'index');
+        $this->addRoute('POST', '/api/proveedores', 'App\\Controllers\\ProveedoresController', 'crear');
+        $this->addRoute('PUT', '/api/proveedores', 'App\\Controllers\\ProveedoresController', 'actualizar');
+        $this->addRoute('DELETE', '/api/proveedores', 'App\\Controllers\\ProveedoresController', 'baja');
+
+        // Obras y sus ventanas de entrega. Protegidas por RBAC sobre /obras
+        $this->addRoute('GET', '/api/obras', 'App\\Controllers\\ObrasController', 'index');
+        $this->addRoute('POST', '/api/obras', 'App\\Controllers\\ObrasController', 'crear');
+        $this->addRoute('PUT', '/api/obras', 'App\\Controllers\\ObrasController', 'actualizar');
+        $this->addRoute('DELETE', '/api/obras', 'App\\Controllers\\ObrasController', 'baja');
+
         // Portal del proveedor (chat web). La identidad sale de la sesión; el rol Proveedor solo tiene /portal.
         $this->addRoute('GET', '/api/portal/chat', 'App\\Controllers\\PortalController', 'leer');
         $this->addRoute('POST', '/api/portal/chat', 'App\\Controllers\\PortalController', 'escribir');

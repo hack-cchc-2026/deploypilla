@@ -160,7 +160,7 @@ class OrquestadorService
             'numeroOC' => null, 'obra' => null, 'proveedor' => null, 'ventanaDesde' => null, 'ventanaHasta' => null,
             'responsableRecepcion' => null, 'plazoPagoDias' => null, 'observaciones' => null, 'items' => [],
         ], is_array($e['oc'] ?? null) ? $e['oc'] : []);
-        $e['proveedorNuevo'] = array_merge(['organizacion' => null, 'nombre' => null, 'email' => null], is_array($e['proveedorNuevo'] ?? null) ? $e['proveedorNuevo'] : []);
+        $e['proveedorNuevo'] = array_merge(self::provVacio(), is_array($e['proveedorNuevo'] ?? null) ? $e['proveedorNuevo'] : []);
         $e['pendiente'] = $e['pendiente'] ?? null;
         $e['ultimaOc'] = $e['ultimaOc'] ?? null;
         $e['ultimaPregunta'] = $e['ultimaPregunta'] ?? null;
@@ -247,6 +247,10 @@ class OrquestadorService
                 $nombre = $ref !== '' ? $ref : (string) ($prov['organizacion'] ?? $prov['nombre'] ?? $oc['proveedor'] ?? '');
                 return $this->responder($r, $estado, 'consulta', $this->consultarProveedor($ctx, $nombre, (string) ($prov['email'] ?? '')));
 
+            case 'consultar_obra':
+                $nombre = $ref !== '' ? $ref : (string) ($oc['obra'] ?? '');
+                return $this->responder($r, $estado, 'consulta', $this->consultarObra($nombre !== '' ? $nombre : (string) ($estado['oc']['obra'] ?? '')));
+
             case 'listar_ordenes':
                 $nombre = $ref !== '' ? $ref : (string) ($oc['proveedor'] ?? $prov['organizacion'] ?? '');
                 return $this->responder($r, $estado, 'consulta', $this->listarOrdenes($ctx, $nombre));
@@ -321,15 +325,22 @@ class OrquestadorService
         $ahora = new \DateTimeImmutable('now', new \DateTimeZone(self::TZ));
         $dias = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
         $fecha = $ahora->format('Y-m-d H:i') . ' (' . $dias[(int) $ahora->format('w')] . ', hora de Chile)';
+        // Calendario explícito: el modelo calcula mal "el próximo lunes" si tiene que contar los días él mismo
+        $cal = [];
+        for ($i = 0; $i < 15; $i++) {
+            $d = $ahora->modify("+{$i} days");
+            $cal[] = $dias[(int) $d->format('w')] . ' ' . $d->format('Y-m-d');
+        }
+        $calendario = implode(', ', $cal);
 
         $obras = array_map(fn($o) => $o['Nombre'], array_slice($this->model->nombresObras(), 0, 30));
         $provs = [];
         foreach (array_slice($this->model->contactos(), 0, 40) as $c) {
-            $provs[] = $c['Organizacion'] ?: $c['Nombre'];
+            $provs[] = ProveedoresService::describir($c);
         }
         $borrador = [
             'oc' => array_filter($estado['oc'], fn($v) => $v !== null && $v !== []),
-            'proveedorNuevo' => array_filter($estado['proveedorNuevo']),
+            'proveedorNuevo' => array_filter($estado['proveedorNuevo'], fn($v) => $v !== null && $v !== ''),
             'ultimaOcCreada' => $estado['ultimaOc']['numero'] ?? null,
             'preguntaPendiente' => $estado['ultimaPregunta'],
         ];
@@ -341,18 +352,19 @@ class OrquestadorService
 Eres un extractor de datos de ObraSync (órdenes de compra de obras de construcción). Lees UN mensaje de una persona y respondes SOLO con un objeto JSON, sin texto adicional.
 
 Fecha y hora actual: {$fecha}
+Calendario de los próximos días (úsalo para resolver "mañana", "el lunes", "el próximo viernes"): {$calendario}
 Borrador actual de la conversación (lo ya dicho antes): {$borradorJson}
 Obras existentes: {$obrasJson}
 Proveedores existentes: {$provsJson}
 
 Formato exacto de la respuesta:
-{"intencion": "crear_oc" | "crear_proveedor" | "consultar_oc" | "consultar_proveedor" | "listar_ordenes" | "enviar_aprobacion" | "confirmar" | "cancelar" | "otra",
+{"intencion": "crear_oc" | "crear_proveedor" | "consultar_oc" | "consultar_proveedor" | "consultar_obra" | "listar_ordenes" | "enviar_aprobacion" | "confirmar" | "cancelar" | "otra",
  "oc": {"numeroOC": string|null, "obra": string|null, "proveedor": string|null, "ventanaDesde": "AAAA-MM-DDTHH:MM"|null, "ventanaHasta": "AAAA-MM-DDTHH:MM"|null, "responsableRecepcion": string|null, "plazoPagoDias": número|null, "observaciones": string|null, "items": [{"sku": string|null, "descripcion": string, "cantidad": número}]},
- "proveedor": {"organizacion": string|null, "nombre": string|null, "email": string|null},
+ "proveedor": {"organizacion": string|null, "nombre": string|null, "email": string|null, "telefono": string|null, "rubro": string|null, "rut": string|null, "condicionPagoDias": número|null, "plazoEntregaDias": número|null},
  "referencia": string|null}
 
 Reglas:
-- intencion: "crear_oc" si quiere ingresar, crear o continuar armando una orden de compra (también si responde con datos que la orden necesitaba: la obra, el proveedor, fechas, cantidades, plazo, responsable). "crear_proveedor" si quiere registrar o dar de alta un proveedor. "consultar_oc" si pregunta por el estado de una orden o si está asignada a un proveedor. "consultar_proveedor" si pregunta si existe un proveedor o por sus datos. "listar_ordenes" si pide ver las órdenes de un proveedor o las que están activas o atrasadas. "enviar_aprobacion" si pide mandar una orden a aprobación. "confirmar"/"cancelar" si responde sí o no a una confirmación. "otra" si no corresponde.
+- intencion: "crear_oc" si quiere ingresar, crear o continuar armando una orden de compra (también si responde con datos que la orden necesitaba: la obra, el proveedor, fechas, cantidades, plazo, responsable). "crear_proveedor" si quiere registrar o dar de alta un proveedor. "consultar_oc" si pregunta por el estado de una orden o si está asignada a un proveedor. "consultar_proveedor" si pregunta si existe un proveedor o por sus datos. "consultar_obra" si pregunta por una obra, sus horarios de recepción o cuándo se puede entregar en ella (el nombre va en "referencia"). "listar_ordenes" si pide ver las órdenes de un proveedor o las que están activas o atrasadas. "enviar_aprobacion" si pide mandar una orden a aprobación. "confirmar"/"cancelar" si responde sí o no a una confirmación. "otra" si no corresponde.
 - Devuelve en "oc" y "proveedor" SOLO lo que dice este mensaje; no repitas lo que ya está en el borrador. Lo que no se menciona va en null (items en []).
 - obra: el lugar de destino de la entrega ("en la obra Torre Norte", "para la obra X"). proveedor: la empresa a la que se le compra ("para Constructora Andes", "al proveedor X", "a Ferretería Sur"). No los confundas. Usa el nombre tal como lo dice la persona; si coincide con uno existente, escríbelo igual que en la lista.
 - ventanaDesde/ventanaHasta: la ventana de entrega. Calcula la fecha exacta desde la fecha actual ("mañana entre las 9 y las 13" son dos fechas de mañana). Hora de Chile, sin zona.
@@ -360,6 +372,9 @@ Reglas:
 - plazoPagoDias: número de días ("a 30 días" es 30; "pago contado" es 0).
 - referencia: el número de orden (por ejemplo OC-2026-00001) o el nombre del proveedor por el que consulta.
 - email: normalizado en minúsculas. Dictado "juan punto perez arroba empresa punto cl" es juan.perez@empresa.cl.
+- Al registrar un proveedor también puedes extraer: telefono, rubro (lo que vende, ej. "cementos y áridos"), rut, condicionPagoDias ("paga a 30 días" es 30) y plazoEntregaDias ("entrega en 5 días" es 5). Solo si lo dice.
+- Cada proveedor existente viene con su rubro y condiciones entre paréntesis SOLO para que entiendas de qué se trata; en "proveedor" y "referencia" escribe únicamente el nombre, sin el paréntesis.
+- Si la persona dice qué necesita comprar pero NO nombra al proveedor, deja proveedor en null (el sistema sugiere uno según su rubro).
 Ejemplos (solo para entender el formato):
 Mensaje: Quiero ingresar una orden para Ferretería Sur en la obra Edificio Centro
 {"intencion":"crear_oc","oc":{"numeroOC":null,"obra":"Edificio Centro","proveedor":"Ferretería Sur","ventanaDesde":null,"ventanaHasta":null,"responsableRecepcion":null,"plazoPagoDias":null,"observaciones":null,"items":[]},"proveedor":{"organizacion":null,"nombre":null,"email":null},"referencia":null}
@@ -400,6 +415,52 @@ TXT;
         }
         $t = trim(preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $v) ?? '');
         return $t === '' ? null : mb_substr($t, 0, $max);
+    }
+
+    /** Datos de un proveedor que se está registrando por conversación. */
+    private static function provVacio(): array
+    {
+        return ['organizacion' => null, 'nombre' => null, 'email' => null, 'telefono' => null, 'rubro' => null, 'rut' => null,
+                'condicionPagoDias' => null, 'plazoEntregaDias' => null];
+    }
+
+    private static function provTieneDatos(array $p): bool
+    {
+        foreach ($p as $v) {
+            if ($v !== null && $v !== '') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Proveedores cuyo rubro coincide con lo que se quiere comprar (ayuda cuando la persona no nombra a quién). */
+    private function sugerirPorRubro(array $items): array
+    {
+        $palabras = [];
+        foreach ($items as $it) {
+            foreach (explode(' ', self::norm((string) $it['descripcion'])) as $w) {
+                if (mb_strlen($w) >= 4) {
+                    $palabras[mb_substr($w, 0, 5)] = true;
+                }
+            }
+        }
+        if (!$palabras) {
+            return [];
+        }
+        $res = [];
+        foreach ($this->model->contactos() as $c) {
+            if (empty($c['Rubro'])) {
+                continue;
+            }
+            foreach (explode(' ', self::norm((string) $c['Rubro'])) as $w) {
+                if (mb_strlen($w) >= 4 && isset($palabras[mb_substr($w, 0, 5)])) {
+                    $res[] = $c['Organizacion'] ?: $c['Nombre'];
+                    break;
+                }
+            }
+        }
+        return array_slice($res, 0, 3);
     }
 
     /** Minúsculas sin tildes ni signos, para comparar nombres. */
@@ -502,6 +563,23 @@ TXT;
         if ($email !== null) {
             $estado['proveedorNuevo']['email'] = $email;
         }
+        foreach (['telefono' => 30, 'rubro' => 150] as $k => $max) {
+            $v = self::txt($prov[$k] ?? null, $max);
+            if ($v !== null) {
+                $estado['proveedorNuevo'][$k] = $v;
+            }
+        }
+        // RUT: solo se toma si es válido o si realmente parece un RUT mal dictado (7+ dígitos); un número suelto
+        // que el modelo saque de otra parte no debe frenar el alta
+        $rut = self::txt($prov['rut'] ?? null, 20);
+        if ($rut !== null && (ProveedoresService::normalizarRut($rut) !== null || preg_match_all('/\d/', $rut) >= 7)) {
+            $estado['proveedorNuevo']['rut'] = $rut;
+        }
+        foreach (['condicionPagoDias', 'plazoEntregaDias'] as $k) {
+            if (isset($prov[$k]) && is_numeric($prov[$k])) {
+                $estado['proveedorNuevo'][$k] = (int) $prov[$k];
+            }
+        }
         // "Crear proveedor X" sin más datos: el nombre dicho en la orden también sirve de empresa
         if ($marcar && $estado['proveedorNuevo']['organizacion'] === null && $estado['proveedorNuevo']['nombre'] === null) {
             $p = self::txt($oc['proveedor'] ?? null, 150);
@@ -572,17 +650,19 @@ TXT;
         $oc = $estado['oc'];
         $faltan = [];
         $avisos = [];
-        $plan = ['idObra' => null, 'crearObra' => null, 'idProveedor' => null, 'crearProveedor' => null];
+        $plan = ['idObra' => null, 'crearObra' => null, 'idProveedor' => null, 'crearProveedor' => null, 'plazoPagoDias' => $oc['plazoPagoDias'], 'plazoEntregaDias' => null, 'responsableRecepcion' => $oc['responsableRecepcion']];
 
         if ($this->vacioOc($estado)) {
             return ['faltan' => [], 'avisos' => [], 'listo' => false, 'plan' => $plan];
         }
 
+        $obraFila = null;
         if ($oc['obra'] === null) {
             $faltan[] = 'la obra de destino';
         } else {
             $b = $this->buscarObra($oc['obra']);
             if ($b['tipo'] === 'uno') {
+                $obraFila = $b['fila'];
                 $plan['idObra'] = (int) $b['fila']['IdObra'];
             } elseif ($b['tipo'] === 'varios') {
                 $faltan[] = 'cuál obra exactamente (' . implode(', ', $b['opciones']) . ')';
@@ -593,17 +673,20 @@ TXT;
         }
 
         $nombreProv = $oc['proveedor'] ?? $estado['proveedorNuevo']['organizacion'] ?? $estado['proveedorNuevo']['nombre'];
+        $provFila = null;
         if ($nombreProv === null) {
-            $faltan[] = 'el proveedor';
+            $sug = $this->sugerirPorRubro($oc['items']);
+            $faltan[] = 'el proveedor' . ($sug ? ' (por el rubro podría ser ' . implode(' o ', $sug) . ')' : '');
         } else {
             $p = $this->buscarContacto($nombreProv);
             if ($p['tipo'] === 'uno') {
+                $provFila = $p['fila'];
                 $plan['idProveedor'] = (int) $p['fila']['IdContacto'];
             } elseif ($p['tipo'] === 'varios') {
                 $faltan[] = 'cuál proveedor exactamente (' . implode(', ', $p['opciones']) . ')';
             } else {
                 $pn = $estado['proveedorNuevo'];
-                $plan['crearProveedor'] = ['organizacion' => $pn['organizacion'] ?? $nombreProv, 'nombre' => $pn['nombre'] ?? $pn['organizacion'] ?? $nombreProv, 'email' => $pn['email']];
+                $plan['crearProveedor'] = array_merge($pn, ['organizacion' => $pn['organizacion'] ?? $nombreProv, 'nombre' => $pn['nombre'] ?? $pn['organizacion'] ?? $nombreProv]);
                 $val = (new ProveedoresService($this->pedidos))->validar($ctx, $plan['crearProveedor'] + ['crearAcceso' => false]);
                 if ($val['errores']) {
                     $faltan[] = 'corregir el proveedor nuevo: ' . implode(' ', $val['errores']);
@@ -621,18 +704,41 @@ TXT;
             $desde = $hasta = null;
             $oc['ventanaDesde'] = $oc['ventanaHasta'] = null;
         }
+        $entregaHabitual = $provFila && $provFila['PlazoEntregaDias'] !== null ? (int) $provFila['PlazoEntregaDias'] : null;
+        $plan['plazoEntregaDias'] = $entregaHabitual;
+        $nombreCorto = $provFila ? ($provFila['Organizacion'] ?: $provFila['Nombre']) : null;
+        $horariosObra = $plan['idObra'] ? ObrasService::describirHorarios((new ObrasService())->ventanasDe($plan['idObra'])) : '';
         if (!$desde || !$hasta) {
-            $faltan[] = 'la ventana de entrega (desde cuándo y hasta cuándo)';
+            $faltan[] = 'la ventana de entrega (desde cuándo y hasta cuándo)'
+                . ($entregaHabitual !== null ? "; {$nombreCorto} suele entregar en {$entregaHabitual} días" : '')
+                . ($horariosObra !== '' ? "; la obra recibe: {$horariosObra}" : '');
         } elseif ($hasta <= $desde) {
             $faltan[] = 'una ventana de entrega válida (el término debe ser posterior al inicio)';
         } elseif ($hasta <= new \DateTimeImmutable('now')) {
             $faltan[] = 'una ventana de entrega futura';
         }
-        if ($oc['responsableRecepcion'] === null || mb_strlen($oc['responsableRecepcion']) < 2) {
+        if ($desde && $hasta && $hasta > $desde && $hasta > new \DateTimeImmutable('now') && $plan['idObra']) {
+            $motivo = (new ObrasService())->validarVentana($plan['idObra'], $desde, $hasta);
+            if ($motivo !== null) {
+                $faltan[] = 'una ventana de entrega dentro del horario de la obra (' . $horariosObra . ')';
+            }
+        }
+        if ($oc['responsableRecepcion'] === null && $obraFila && !empty($obraFila['ResponsableRecepcion'])) {
+            $plan['responsableRecepcion'] = $obraFila['ResponsableRecepcion'];
+            $avisos[] = "Recibe en obra " . $obraFila['ResponsableRecepcion'] . ' (el responsable habitual de la obra; dígame otro si corresponde).';
+        }
+        if ($plan['responsableRecepcion'] === null || mb_strlen($plan['responsableRecepcion']) < 2) {
             $faltan[] = 'quién recibe en la obra';
         }
-        if ($oc['plazoPagoDias'] === null || $oc['plazoPagoDias'] < 0 || $oc['plazoPagoDias'] > 365) {
+        if ($oc['plazoPagoDias'] === null && $provFila && $provFila['CondicionPagoDias'] !== null) {
+            $plan['plazoPagoDias'] = (int) $provFila['CondicionPagoDias'];
+            $avisos[] = "Usaré el plazo de pago habitual de {$nombreCorto}: {$plan['plazoPagoDias']} días (dígame otro si corresponde).";
+        }
+        if ($plan['plazoPagoDias'] === null || $plan['plazoPagoDias'] < 0 || $plan['plazoPagoDias'] > 365) {
             $faltan[] = 'el plazo de pago (en días)';
+        }
+        if ($desde && $hasta && $entregaHabitual !== null && $desde < (new \DateTimeImmutable('now'))->modify("+{$entregaHabitual} days")->setTime(0, 0)) {
+            $avisos[] = "Ojo: {$nombreCorto} suele entregar en {$entregaHabitual} días y la ventana empieza antes.";
         }
         if (!$oc['items']) {
             $faltan[] = 'los productos y sus cantidades';
@@ -675,13 +781,16 @@ TXT;
     /** Tarjeta para la pantalla: lo reunido hasta ahora y lo que falta. */
     private function resumenBorrador(array $estado, array $ev): ?array
     {
-        if (($estado['activo'] ?? null) === 'proveedor' || ($this->vacioOc($estado) && array_filter($estado['proveedorNuevo']))) {
+        if (($estado['activo'] ?? null) === 'proveedor' || ($this->vacioOc($estado) && self::provTieneDatos($estado['proveedorNuevo']))) {
             $p = $estado['proveedorNuevo'];
-            if (!array_filter($p)) {
+            if (!self::provTieneDatos($p)) {
                 return null;
             }
             return ['tipo' => 'proveedor', 'titulo' => 'Proveedor nuevo', 'campos' => [
-                ['Empresa', $p['organizacion']], ['Contacto', $p['nombre']], ['Correo', $p['email']],
+                ['Empresa', $p['organizacion']], ['Contacto', $p['nombre']], ['Correo', $p['email']], ['Teléfono', $p['telefono']],
+                ['Rubro', $p['rubro']], ['RUT', $p['rut']],
+                ['Condición de pago', $p['condicionPagoDias'] !== null ? $p['condicionPagoDias'] . ' días' : null],
+                ['Plazo de entrega', $p['plazoEntregaDias'] !== null ? $p['plazoEntregaDias'] . ' días' : null],
             ], 'faltan' => [], 'avisos' => []];
         }
         if ($this->vacioOc($estado)) {
@@ -693,8 +802,8 @@ TXT;
             'tipo' => 'oc', 'titulo' => 'Orden de compra en armado',
             'campos' => [
                 ['Obra', $oc['obra']], ['Proveedor', $oc['proveedor'] ?? $estado['proveedorNuevo']['organizacion']],
-                ['Ventana de entrega', $ventana], ['Recibe en obra', $oc['responsableRecepcion']],
-                ['Plazo de pago', $oc['plazoPagoDias'] !== null ? $oc['plazoPagoDias'] . ' días' : null],
+                ['Ventana de entrega', $ventana], ['Recibe en obra', $ev['plan']['responsableRecepcion'] . ($oc['responsableRecepcion'] === null && $ev['plan']['responsableRecepcion'] !== null ? ' (habitual de la obra)' : '')],
+                ['Plazo de pago', $ev['plan']['plazoPagoDias'] !== null ? $ev['plan']['plazoPagoDias'] . ' días' . ($oc['plazoPagoDias'] === null ? ' (habitual del proveedor)' : '') : null],
                 ['N° de orden', $oc['numeroOC'] ?? 'se genera solo'],
             ],
             'items' => array_map(fn($i) => ['sku' => $i['sku'], 'descripcion' => $i['descripcion'], 'cantidad' => $i['cantidad']], $oc['items']),
@@ -737,8 +846,8 @@ TXT;
         $oc = $estado['oc'];
         $nombre = $oc['proveedor'] ?? $estado['proveedorNuevo']['organizacion'];
         $txt = 'La orden está completa: ' . count($oc['items']) . ' producto(s) para ' . $nombre . ', obra ' . $oc['obra']
-            . ', ventana del ' . self::fechaCorta($oc['ventanaDesde']) . ' al ' . self::fechaCorta($oc['ventanaHasta']) . ', recibe ' . $oc['responsableRecepcion']
-            . ', pago a ' . $oc['plazoPagoDias'] . ' días.';
+            . ', ventana del ' . self::fechaCorta($oc['ventanaDesde']) . ' al ' . self::fechaCorta($oc['ventanaHasta']) . ', recibe ' . $ev['plan']['responsableRecepcion']
+            . ', pago a ' . $ev['plan']['plazoPagoDias'] . ' días.';
         foreach ($ev['avisos'] as $a) {
             $txt .= ' ' . $a;
         }
@@ -748,7 +857,7 @@ TXT;
     private function avanzarProveedor(array $r, array $estado): array
     {
         $p = $estado['proveedorNuevo'];
-        $datos = ['organizacion' => $p['organizacion'], 'nombre' => $p['nombre'], 'email' => $p['email'], 'crearAcceso' => false];
+        $datos = $p + ['crearAcceso' => false];
         $val = (new ProveedoresService($this->pedidos))->validar($r['ctx'], $datos);
         // Antes de crear: si ya existe, se lo decimos en vez de duplicarlo
         $nombreBuscado = $p['organizacion'] ?? $p['nombre'];
@@ -756,7 +865,7 @@ TXT;
             $b = $this->buscarContacto($nombreBuscado);
             if ($b['tipo'] === 'uno') {
                 $c = $b['fila'];
-                $estado['proveedorNuevo'] = ['organizacion' => null, 'nombre' => null, 'email' => null];
+                $estado['proveedorNuevo'] = self::provVacio();
                 $estado['activo'] = null;
                 return $this->responder($r, $estado, 'info', 'Ese proveedor ya existe: ' . $this->describirContacto($c) . ' No lo vuelvo a crear. ¿Quiere ingresarle una orden de compra?');
             }
@@ -807,7 +916,7 @@ TXT;
     private function cancelar(array $r, array $estado): array
     {
         $estado['oc'] = $this->estadoInicial([])['oc'];
-        $estado['proveedorNuevo'] = ['organizacion' => null, 'nombre' => null, 'email' => null];
+        $estado['proveedorNuevo'] = self::provVacio();
         $estado['pendiente'] = null;
         $estado['activo'] = null;
         return $this->responder($r, $estado, 'info', 'Listo, no registré nada y dejé el borrador en blanco. ¿Qué necesita ahora?');
@@ -823,11 +932,9 @@ TXT;
                     return $this->ejecutarCrearOc($r, $estado);
                 case 'CREAR_PROVEEDOR':
                     $p = $estado['proveedorNuevo'];
-                    $res = (new ProveedoresService($this->pedidos))->crear($ctx, [
-                        'organizacion' => $p['organizacion'], 'nombre' => $p['nombre'], 'email' => $p['email'], 'crearAcceso' => false,
-                    ]);
+                    $res = (new ProveedoresService($this->pedidos))->crear($ctx, $p + ['crearAcceso' => false]);
                     Audit::log('ORQUESTADOR_PROVEEDOR', 'Contacto', (string) $res['idContacto'], null, null, $ctx['idUsuario']);
-                    $estado['proveedorNuevo'] = ['organizacion' => null, 'nombre' => null, 'email' => null];
+                    $estado['proveedorNuevo'] = self::provVacio();
                     $estado['pendiente'] = null;
                     $estado['activo'] = null;
                     return $this->responder($r, $estado, 'listo', 'Listo: registré al proveedor ' . ($p['organizacion'] ?? $p['nombre']) . '. ¿Quiere ingresarle una orden de compra?');
@@ -863,13 +970,11 @@ TXT;
             $idProv = $plan['idProveedor'];
             if ($idProv === null) {
                 $cp = $plan['crearProveedor'];
-                $idProv = (int) (new ProveedoresService($this->pedidos))->crear($ctx, [
-                    'organizacion' => $cp['organizacion'], 'nombre' => $cp['nombre'], 'email' => $cp['email'], 'crearAcceso' => false,
-                ])['idContacto'];
+                $idProv = (int) (new ProveedoresService($this->pedidos))->crear($ctx, $cp + ['crearAcceso' => false])['idContacto'];
             }
             $d = [
                 'idObra' => $idObra, 'idProveedor' => $idProv, 'ventanaDesde' => $oc['ventanaDesde'], 'ventanaHasta' => $oc['ventanaHasta'],
-                'responsableRecepcion' => $oc['responsableRecepcion'], 'plazoPagoDias' => $oc['plazoPagoDias'],
+                'responsableRecepcion' => $plan['responsableRecepcion'], 'plazoPagoDias' => $plan['plazoPagoDias'],
                 'observaciones' => $oc['observaciones'], 'items' => $oc['items'],
             ];
             if ($oc['numeroOC'] !== null) {
@@ -880,7 +985,7 @@ TXT;
 
         Audit::log('ORQUESTADOR_OC_CREADA', 'OrdenCompra', (string) $res['id'], ['numeroOC' => $res['numeroOC']], null, $ctx['idUsuario']);
         $estado['oc'] = $this->estadoInicial([])['oc'];
-        $estado['proveedorNuevo'] = ['organizacion' => null, 'nombre' => null, 'email' => null];
+        $estado['proveedorNuevo'] = self::provVacio();
         $estado['activo'] = null;
         $estado['ultimaOc'] = ['id' => $res['id'], 'numero' => $res['numeroOC']];
         $estado['pendiente'] = ['tipo' => 'ENVIAR_APROBACION', 'idOc' => $res['id'], 'numero' => $res['numeroOC']];
@@ -897,6 +1002,18 @@ TXT;
     {
         $t = ($c['Organizacion'] ?: $c['Nombre']) . ($c['Organizacion'] && $c['Nombre'] ? ' (contacto ' . $c['Nombre'] . ')' : '');
         $t .= $c['Email'] ? ', correo ' . $c['Email'] : ', sin correo';
+        if (!empty($c['Telefono'])) {
+            $t .= ', teléfono ' . $c['Telefono'];
+        }
+        if (!empty($c['Rubro'])) {
+            $t .= ', rubro ' . $c['Rubro'];
+        }
+        if ($c['CondicionPagoDias'] !== null) {
+            $t .= ', paga a ' . (int) $c['CondicionPagoDias'] . ' días';
+        }
+        if ($c['PlazoEntregaDias'] !== null) {
+            $t .= ', suele entregar en ' . (int) $c['PlazoEntregaDias'] . ' días';
+        }
         return $t . ($c['IdUsuario'] ? ', con acceso al portal.' : ', sin acceso al portal.');
     }
 
@@ -964,6 +1081,30 @@ TXT;
             $t .= ' Todavía no tiene órdenes.';
         }
         return $t;
+    }
+
+    private function consultarObra(string $nombre): string
+    {
+        if (trim($nombre) === '') {
+            return 'Dígame el nombre de la obra que quiere consultar.';
+        }
+        $b = $this->buscarObra($nombre);
+        if ($b['tipo'] === 'ninguno') {
+            return "No existe una obra «{$nombre}». Si ingresa una orden para ella, la creo.";
+        }
+        if ($b['tipo'] === 'varios') {
+            return 'Hay varias que coinciden: ' . implode('; ', $b['opciones']) . '. ¿Cuál es?';
+        }
+        $o = $b['fila'];
+        $obras = new ObrasService();
+        $h = ObrasService::describirHorarios($obras->ventanasDe((int) $o['IdObra']));
+        $t = 'La obra ' . $o['Nombre'] . (!empty($o['Direccion']) ? ' (' . $o['Direccion'] . ')' : '');
+        $t .= $h !== '' ? ' recibe entregas: ' . $h . '.' : ' no tiene horarios de recepción definidos: se puede pedir cualquier ventana.';
+        if (!empty($o['ResponsableRecepcion'])) {
+            $t .= ' Recibe habitualmente ' . $o['ResponsableRecepcion'] . '.';
+        }
+        $activas = (new \App\Models\ObrasModel())->ordenesActivas((int) $o['IdObra']);
+        return $t . ($activas > 0 ? " Tiene {$activas} orden(es) en curso." : ' No tiene órdenes en curso.');
     }
 
     private function listarOrdenes(array $ctx, string $proveedor): string
