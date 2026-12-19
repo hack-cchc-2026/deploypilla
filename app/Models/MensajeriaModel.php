@@ -332,7 +332,7 @@ class MensajeriaModel
     }
 
     /** @return int|null id del mensaje, o null si ya existía (duplicado) */
-    public function guardarEntrante(int $idConversacion, string $cuerpo, ?string $idExterno): ?int
+    public function guardarEntrante(int $idConversacion, string $cuerpo, ?string $idExterno, bool $pendienteAgente = false): ?int
     {
         if ($idExterno !== null && $this->db->exists(
             'prc.Mensajes',
@@ -347,6 +347,7 @@ class MensajeriaModel
             'RemitenteTipo'     => 'CONTACTO',
             'Cuerpo'            => $cuerpo,
             'Estado'            => 'RECIBIDO',
+            'AgentePendiente'   => $pendienteAgente ? 1 : 0,
             'IdExterno'         => $idExterno,
             'EnviadoRecibidoEn' => date('c'),
             'UsuarioCreacion'   => 'CONTACTO',
@@ -485,7 +486,7 @@ class MensajeriaModel
         return (bool) $fila;
     }
 
-    /** Conversaciones web con mensajes que el agente aún debe responder (la más antigua primero). */
+    /** Conversaciones (web y Telegram) con mensajes que el agente aún debe responder (la más antigua primero). */
     public function conversacionesConPendienteAgente(int $limite = 5): array
     {
         $limite = max(1, min(20, $limite));
@@ -493,7 +494,7 @@ class MensajeriaModel
             "SELECT TOP ({$limite}) m.IdConversacion, MAX(m.IntentosAgente) AS Intentos
              FROM prc.Mensajes m
              JOIN prc.Conversaciones c ON c.IdConversacion = m.IdConversacion
-             WHERE m.AgentePendiente = 1 AND m.Activo = 1 AND c.Canal = 'WEB' AND c.Atencion = 'AGENTE'
+             WHERE m.AgentePendiente = 1 AND m.Activo = 1 AND c.Canal IN ('WEB', 'TELEGRAM') AND c.Atencion = 'AGENTE'
              GROUP BY m.IdConversacion
              ORDER BY MIN(m.IdMensaje)"
         );

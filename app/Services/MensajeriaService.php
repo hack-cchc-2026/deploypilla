@@ -450,7 +450,17 @@ class MensajeriaService
     // AGENTE (lo ejecuta el proceso en segundo plano)
     // ========================================================
 
-    /** Responde las conversaciones web pendientes. @return int respuestas generadas */
+    /** El agente responde: en la web se entrega al instante; en Telegram entra a la cola de envío. */
+    private function guardarRespuestaAgente(int $idConv, string $canal, string $texto): void
+    {
+        if ($canal === 'TELEGRAM') {
+            $this->model->encolarSaliente($idConv, $texto, 'AGENTE', null, 'AGENTE');
+            return;
+        }
+        $this->model->guardarSalienteWeb($idConv, $texto, 'AGENTE', null, 'AGENTE');
+    }
+
+    /** Responde las conversaciones pendientes del agente (web y Telegram). @return int respuestas generadas */
     public function procesarAgente(): int
     {
         if (!$this->cfg['agente']['habilitado']) {
@@ -493,7 +503,7 @@ class MensajeriaService
                     $this->model->limpiarPendientesAgente($idConv);
                     continue;
                 }
-                $this->model->guardarSalienteWeb($idConv, $texto, 'AGENTE', null, 'AGENTE');
+                $this->guardarRespuestaAgente($idConv, (string) $conv['Canal'], mb_substr($texto, 0, 4000));
                 $this->model->limpiarPendientesAgente($idConv);
                 $hechas++;
             } catch (\Throwable $e) {
@@ -505,10 +515,10 @@ class MensajeriaService
                 Logger::warning('Falla del agente', ['conversacion' => $idConv, 'error' => $motivo, 'intento' => $intentos]);
 
                 if ($permanente || $intentos >= (int) $this->cfg['agente']['max_intentos']) {
-                    $this->model->guardarSalienteWeb(
+                    $this->guardarRespuestaAgente(
                         $idConv,
-                        'Un integrante del equipo continuará esta conversación en cuanto pueda. Gracias por su paciencia.',
-                        'AGENTE', null, 'AGENTE'
+                        (string) $conv['Canal'],
+                        'Un integrante del equipo continuará esta conversación en cuanto pueda. Gracias por su paciencia.'
                     );
                     $this->model->establecerAtencion($idConv, 'PERSONA', null);
                     Audit::log('AGENTE_FALLIDO', 'Conversacion', (string) $idConv, ['motivo' => $motivo], 'sistema');
@@ -786,7 +796,10 @@ class MensajeriaService
         $conv = $this->model->conversacionAbierta($idContacto, 'TELEGRAM');
         $idConv = $conv ? (int) $conv['IdConversacion'] : $this->model->crearConversacion($idContacto, 'TELEGRAM', null, 'CONTACTO');
 
-        $id = $this->model->guardarEntrante($idConv, mb_substr($texto, 0, 4096), 'tg:' . (int) ($m['message_id'] ?? 0));
+        // El agente atiende Telegram igual que el chat web, salvo que una persona haya tomado la conversación
+        $atencion = $conv ? ($this->model->conversacion($idConv)['Atencion'] ?? 'AGENTE') : 'AGENTE';
+        $pendiente = $atencion === 'AGENTE' && !empty($this->cfg['agente']['habilitado']);
+        $id = $this->model->guardarEntrante($idConv, mb_substr($texto, 0, 4096), 'tg:' . (int) ($m['message_id'] ?? 0), $pendiente);
         if ($id === null) {
             return false;
         }
