@@ -842,3 +842,16 @@ const SGR = {
 
 // Inicializar cuando el DOM esté listo
 document.addEventListener('DOMContentLoaded', () => SGR.init());
+// Evita cerrar modales al soltar el mouse sobre el fondo tras arrastrar
+// (p. ej. seleccionar texto en un input y soltar fuera del formulario):
+// el "click" solo cuenta si el mousedown también ocurrió sobre el overlay.
+(() => {
+    let downTarget = null;
+    document.addEventListener('mousedown', e => { downTarget = e.target; }, true);
+    document.addEventListener('click', e => {
+        if (e.target.classList && e.target.classList.contains('modal-overlay') && downTarget !== e.target) {
+            e.stopImmediatePropagation();
+        }
+    }, true);
+})();
+
