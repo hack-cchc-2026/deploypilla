@@ -160,7 +160,9 @@ class VozService
      */
     public function transcribir(string $wavBase64, ?string $contexto = null): string
     {
-        $modelos = array_values(array_unique(array_filter([$this->modeloStt, $this->modelo])));
+        // LLM_STT_MODEL admite varios modelos separados por coma: se prueban en orden y, al final, el modelo de voz
+        $lista = array_map('trim', explode(',', $this->modeloStt));
+        $modelos = array_values(array_unique(array_filter([...$lista, $this->modelo])));
         $ultimo = null;
         foreach ($modelos as $m) {
             try {
