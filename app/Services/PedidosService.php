@@ -541,9 +541,9 @@ class PedidosService
             $t .= ' Atención: ' . implode(' ', array_map(fn($a) => $a['mensaje'], $d['alertas']));
         }
         if ($d['siguienteActor']) {
-            $nombres = ['EMISOR' => 'el comprador', 'APROBADOR' => 'el aprobador', 'BODEGA_ORIGEN' => 'la bodega del proveedor',
-                        'REPARTIDOR' => 'el repartidor', 'RECEPCIONISTA' => 'el recepcionista'];
-            $t .= ' Ahora le toca a ' . implode(' o ', array_map(fn($r) => $nombres[$r] ?? $r, $d['siguienteActor'])) . '.';
+            $nombres = ['EMISOR' => 'al comprador', 'APROBADOR' => 'al aprobador', 'BODEGA_ORIGEN' => 'a la bodega del proveedor',
+                        'REPARTIDOR' => 'al repartidor', 'RECEPCIONISTA' => 'al recepcionista'];
+            $t .= ' Ahora le toca ' . implode(' o ', array_map(fn($r) => $nombres[$r] ?? $r, $d['siguienteActor'])) . '.';
         }
         return $t;
     }
@@ -556,7 +556,7 @@ class PedidosService
         return [
             'obras'       => array_map(fn($o) => ['id' => (int) $o['IdObra'], 'nombre' => $o['Nombre'], 'direccion' => $o['Direccion']], $this->model->obras()),
             'proveedores' => $puedeCrear ? array_map(fn($c) => [
-                'id' => (int) $c['IdContacto'], 'nombre' => $c['Nombre'], 'organizacion' => $c['Organizacion'],
+                'id' => (int) $c['IdContacto'], 'nombre' => $c['Nombre'], 'organizacion' => $c['Organizacion'], 'conAcceso' => $c['IdUsuario'] !== null,
             ], $this->model->proveedores()) : [],
             'repartidores' => $puedeAsignar ? array_map(fn($u) => [
                 'id' => $u['IdUsuario'], 'nombre' => trim((string) $u['Nombre']) !== '' ? trim((string) $u['Nombre']) : $u['Email'], 'email' => $u['Email'],
@@ -600,7 +600,7 @@ class PedidosService
         }
         $idProv = isset($in['idProveedor']) && ctype_digit((string) $in['idProveedor']) ? (int) $in['idProveedor'] : 0;
         if ($idProv <= 0 || !$this->model->proveedor($idProv)) {
-            $err['idProveedor'] = 'Seleccione un proveedor válido (con cuenta del portal).';
+            $err['idProveedor'] = 'Seleccione un proveedor válido.';
         }
 
         $desde = $hasta = null;
@@ -678,7 +678,8 @@ class PedidosService
         ];
     }
 
-    public function crear(array $ctx, array $in): array
+    /** @param string $canal WEB | ENLACE (cómo se ingresó: queda en el primer evento de la línea de tiempo) */
+    public function crear(array $ctx, array $in, string $canal = 'WEB'): array
     {
         if (!$this->tieneActor($ctx, 'EMISOR')) {
             throw new PedidosException('No tiene permiso para emitir órdenes de compra.', 403);
@@ -696,13 +697,13 @@ class PedidosService
 
         $db = $this->model->db();
         $etiqueta = $ctx['idUsuario'];
-        $resultado = $db->transaction(function () use ($d, $numero, $ctx, $etiqueta) {
+        $resultado = $db->transaction(function () use ($d, $numero, $ctx, $etiqueta, $canal) {
             $d['numeroOC'] = $numero ?? $this->model->siguienteNumero();
             $id = $this->model->crear($d, $etiqueta);
             $this->model->reemplazarItems($id, $d['items'], $etiqueta);
             $idEv = $this->model->insertarEvento([
                 'idOrdenCompra' => $id, 'estadoAnterior' => null, 'estadoNuevo' => 'BORRADOR',
-                'rolActor' => 'EMISOR', 'idUsuarioActor' => $ctx['idUsuario'], 'canal' => 'WEB', 'eta' => null,
+                'rolActor' => 'EMISOR', 'idUsuarioActor' => $ctx['idUsuario'], 'canal' => in_array($canal, ['WEB', 'ENLACE'], true) ? $canal : 'WEB', 'eta' => null,
                 'observaciones' => 'Orden de compra creada.', 'evidenciaJson' => null,
                 'itemsJson' => json_encode($d['items'], JSON_UNESCAPED_UNICODE),
             ], $etiqueta);
