@@ -19,6 +19,7 @@ const SGR_Router = {
         '/pedidos': () => SGR_Pedidos.init('pedidos'),
         '/proveedores': () => SGR_Pedidos.init('proveedores'),
         '/mensajeria': () => SGR_Mensajeria.init(),
+        '/portal': () => SGR_Portal.init(),
     },
 
     // Mapeo de rutas a archivos JS (carga perezosa)
@@ -30,6 +31,7 @@ const SGR_Router = {
         '/pedidos': '/assets/js/modules/pedidos.js',
         '/proveedores': '/assets/js/modules/pedidos.js',
         '/mensajeria': '/assets/js/modules/mensajeria.js',
+        '/portal': '/assets/js/modules/portal.js',
     },
 
     /**

@@ -35,6 +35,8 @@ class MensajeriaService
         return [
             'EMAIL'    => (bool) $this->cfg['email']['habilitado'],
             'TELEGRAM' => (bool) $this->cfg['telegram']['habilitado'],
+            'WEB'      => true,
+            'AGENTE'   => (bool) $this->cfg['agente']['habilitado'],
         ];
     }
 
@@ -69,8 +71,8 @@ class MensajeriaService
         string $etiquetaUsuario = 'SYSTEM'
     ): array {
         $canal = strtoupper(trim($canal));
-        if (!in_array($canal, ['EMAIL', 'TELEGRAM'], true)) {
-            throw new MensajeriaException('Canal inválido. Use EMAIL o TELEGRAM.');
+        if (!in_array($canal, ['EMAIL', 'TELEGRAM', 'WEB'], true)) {
+            throw new MensajeriaException('Canal inválido. Use EMAIL, TELEGRAM o WEB.');
         }
         if (empty($this->canalesHabilitados()[$canal])) {
             throw new MensajeriaException('El canal ' . $canal . ' no está configurado en el servidor.', 409);
@@ -80,7 +82,7 @@ class MensajeriaService
         if ($cuerpo === '') {
             throw new MensajeriaException('El mensaje no puede estar vacío.');
         }
-        $max = $canal === 'TELEGRAM' ? min(4000, $this->cfg['limites']['cuerpo_max']) : $this->cfg['limites']['cuerpo_max'];
+        $max = in_array($canal, ['TELEGRAM', 'WEB'], true) ? min(4000, $this->cfg['limites']['cuerpo_max']) : $this->cfg['limites']['cuerpo_max'];
         if (mb_strlen($cuerpo) > $max) {
             throw new MensajeriaException("El mensaje supera el máximo de {$max} caracteres.");
         }
@@ -92,6 +94,9 @@ class MensajeriaService
         if ($canal === 'EMAIL' && empty($contacto['Email'])) {
             throw new MensajeriaException('El contacto no tiene correo registrado.');
         }
+        if ($canal === 'WEB' && empty($contacto['IdUsuario'])) {
+            throw new MensajeriaException('El contacto no tiene una cuenta del portal vinculada.');
+        }
         if ($canal === 'TELEGRAM' && empty($contacto['TelegramChatId'])) {
             throw new MensajeriaException('El contacto aún no vinculó su Telegram. Genere un código de vínculo.');
         }
@@ -102,6 +107,10 @@ class MensajeriaService
         }
 
         $asunto = $asunto !== null ? $this->limpiarAsunto($asunto) : null;
+
+        if ($canal === 'WEB') {
+            return $this->enviarWeb($idContacto, $cuerpo, $idConversacion, $remitenteTipo, $idUsuario, $etiquetaUsuario);
+        }
 
         if ($idConversacion !== null) {
             $conv = $this->model->conversacion($idConversacion);
@@ -132,6 +141,375 @@ class MensajeriaService
         ], null, $idUsuario);
 
         return ['idMensaje' => $idMensaje, 'idConversacion' => $idConversacion];
+    }
+
+    // ========================================================
+    // CONSULTAS DE SEGUIMIENTO (prototipo)
+    // ========================================================
+
+    /** @return array<string,string> código => pregunta */
+    public function catalogoPreguntas(): array
+    {
+        return $this->cfg['seguimiento']['preguntas'];
+    }
+
+    /**
+     * Envía al proveedor un correo con preguntas sobre un pedido y un botón de confirmación.
+     *
+     * @param string[] $preguntas códigos del catálogo
+     * @return array{idConsulta:int, idMensaje:int, idConversacion:int}
+     * @throws MensajeriaException
+     */
+    public function crearConsultaSeguimiento(int $idContacto, string $referencia, array $preguntas, ?string $nota, ?string $idUsuario, string $etiqueta): array
+    {
+        if (empty($this->canalesHabilitados()['EMAIL'])) {
+            throw new MensajeriaException('El canal EMAIL no está configurado en el servidor.', 409);
+        }
+        $contacto = $this->model->contacto($idContacto);
+        if (!$contacto) {
+            throw new MensajeriaException('El contacto no existe o está dado de baja.', 404);
+        }
+        if (empty($contacto['Email'])) {
+            throw new MensajeriaException('El contacto no tiene correo registrado.');
+        }
+        $referencia = trim(preg_replace('/\s+/u', ' ', $referencia) ?? '');
+        if ($referencia === '' || mb_strlen($referencia) > 100) {
+            throw new MensajeriaException('Indique la referencia del pedido (máximo 100 caracteres).');
+        }
+        $catalogo = $this->catalogoPreguntas();
+        $preguntas = array_values(array_unique(array_map('strval', $preguntas)));
+        if (array_diff($preguntas, array_keys($catalogo))) {
+            throw new MensajeriaException('Hay preguntas que no existen en el catálogo.');
+        }
+        // orden estable del catálogo
+        $preguntas = array_values(array_filter(array_keys($catalogo), fn($c) => in_array($c, $preguntas, true)));
+        if (!$preguntas) {
+            throw new MensajeriaException('Elija al menos una pregunta válida.');
+        }
+        $nota = $nota !== null ? trim($nota) : null;
+        if ($nota !== null && mb_strlen($nota) > 500) {
+            throw new MensajeriaException('La nota supera los 500 caracteres.');
+        }
+        if ($nota === '') {
+            $nota = null;
+        }
+        if ($idUsuario !== null
+            && $this->model->enviosRecientesDeUsuario($idUsuario) >= $this->cfg['limites']['envios_por_minuto_usuario']) {
+            throw new MensajeriaException('Demasiados envíos en el último minuto. Intente de nuevo en unos segundos.', 429);
+        }
+
+        $token = bin2hex(random_bytes(32));
+        $enlace = $this->cfg['seguimiento']['url_base'] . '/seguimiento/confirmar?t=' . $token;
+        $dias = (int) $this->cfg['seguimiento']['vigencia_dias'];
+
+        $asunto = $this->limpiarAsunto('Consulta de seguimiento - Pedido ' . $referencia);
+        $norm = $this->normalizarAsunto($asunto);
+        $conv = $this->model->conversacionAbierta($idContacto, 'EMAIL', $norm);
+        $idConversacion = $conv ? (int) $conv['IdConversacion']
+            : $this->model->crearConversacion($idContacto, 'EMAIL', $norm, $etiqueta);
+
+        $lineas = array_map(fn($c) => '- ' . $catalogo[$c], $preguntas);
+        $texto = "Hola {$contacto['Nombre']},\n\nConsultamos por el pedido {$referencia}:\n" . implode("\n", $lineas)
+            . ($nota !== null ? "\n\nNota: {$nota}" : '')
+            . "\n\n[Se envió un botón de confirmación al proveedor; vence en {$dias} días.]";
+        $html = $this->htmlConsulta((string) $contacto['Nombre'], $referencia, array_map(fn($c) => $catalogo[$c], $preguntas), $nota, $enlace, $dias);
+
+        $idMensaje = $this->model->encolarSaliente($idConversacion, $texto, $idUsuario === null ? 'AGENTE' : 'USUARIO', $idUsuario, $etiqueta, $html);
+        $this->model->tocarConversacion($idConversacion);
+
+        $idConsulta = $this->model->crearConsulta([
+            'IdContacto'      => $idContacto,
+            'IdConversacion'  => $idConversacion,
+            'IdMensaje'       => $idMensaje,
+            'Referencia'      => $referencia,
+            'Preguntas'       => json_encode($preguntas),
+            'Nota'            => $nota,
+            'TokenHash'       => hash('sha256', $token),
+            'VenceEn'         => date('c', time() + $dias * 86400),
+            'UsuarioCreacion' => $etiqueta,
+        ]);
+
+        Audit::log('CONSULTA_ENVIADA', 'ConsultaSeguimiento', (string) $idConsulta, [
+            'contacto' => $idContacto, 'referencia' => $referencia, 'preguntas' => $preguntas,
+        ], null, $idUsuario);
+
+        return ['idConsulta' => $idConsulta, 'idMensaje' => $idMensaje, 'idConversacion' => $idConversacion];
+    }
+
+    /** @param string[] $preguntas textos ya del catálogo (confiables), el resto se escapa */
+    private function htmlConsulta(string $nombre, string $ref, array $preguntas, ?string $nota, string $enlace, int $dias): string
+    {
+        $e = static fn(string $t): string => htmlspecialchars($t, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $items = '';
+        foreach ($preguntas as $p) {
+            $items .= '<li style="margin:4px 0;">' . $e($p) . '</li>';
+        }
+        $notaHtml = $nota !== null
+            ? '<p style="margin:16px 0 0;padding:10px 12px;background:#f3f4f6;border-radius:6px;color:#374151;">' . nl2br($e($nota)) . '</p>' : '';
+        return '<!DOCTYPE html><html lang="es"><body style="margin:0;padding:24px;background:#f9fafb;font-family:Segoe UI,Arial,sans-serif;color:#1f2937;">'
+            . '<table role="presentation" width="100%" style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:10px;"><tr><td style="padding:28px;">'
+            . '<div style="font-size:20px;font-weight:700;color:#1f2937;">Obra<span style="color:#2563eb;">Sync</span></div>'
+            . '<h2 style="font-size:18px;margin:20px 0 4px;">Consulta de seguimiento</h2>'
+            . '<p style="margin:0 0 16px;color:#6b7280;">Pedido <strong>' . $e($ref) . '</strong></p>'
+            . '<p>Hola ' . $e($nombre) . ', necesitamos que nos confirme lo siguiente:</p>'
+            . '<ul style="padding-left:20px;">' . $items . '</ul>' . $notaHtml
+            . '<p style="text-align:center;margin:28px 0 8px;"><a href="' . $e($enlace) . '" style="display:inline-block;background:#2563eb;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 28px;border-radius:8px;">Responder y confirmar</a></p>'
+            . '<p style="font-size:12px;color:#9ca3af;text-align:center;margin:16px 0 0;">El enlace es personal, se puede usar una vez y vence en ' . $dias . ' días. Si no corresponde, ignore este correo.</p>'
+            . '</td></tr></table></body></html>';
+    }
+
+    /**
+     * Estado público de un enlace.
+     * @return array{estado:string, consulta?:array, preguntas?:array<string,string>}
+     *         estado: ok | invalida | usada | vencida
+     */
+    public function consultaPublica(string $token): array
+    {
+        if (!preg_match('/^[a-f0-9]{64}$/', $token)) {
+            return ['estado' => 'invalida'];
+        }
+        $c = $this->model->consultaPorHash(hash('sha256', $token));
+        if (!$c) {
+            return ['estado' => 'invalida'];
+        }
+        if ($c['Estado'] !== 'PENDIENTE') {
+            return ['estado' => 'usada'];
+        }
+        if ((int) $c['Vencida'] === 1) {
+            return ['estado' => 'vencida'];
+        }
+        $catalogo = $this->catalogoPreguntas();
+        $codigos = array_values(array_filter((array) json_decode((string) $c['Preguntas'], true), fn($x) => isset($catalogo[$x])));
+        return ['estado' => 'ok', 'consulta' => $c, 'preguntas' => array_intersect_key($catalogo, array_flip($codigos))];
+    }
+
+    /**
+     * Registra la respuesta del proveedor. Devuelve el estado final ('ok' o el motivo del rechazo).
+     * @param array<string,mixed> $respuestas código => 'si'|'no'
+     */
+    public function responderConsultaPublica(string $token, array $respuestas, string $comentario): string
+    {
+        $r = $this->consultaPublica($token);
+        if ($r['estado'] !== 'ok') {
+            return $r['estado'];
+        }
+        $c = $r['consulta'];
+        $guardar = [];
+        foreach ($r['preguntas'] as $codigo => $texto) {
+            $v = $respuestas[$codigo] ?? null;
+            if ($v !== 'si' && $v !== 'no') {
+                return 'incompleta';
+            }
+            $guardar[$codigo] = $v === 'si';
+        }
+        $comentario = trim($comentario);
+        if (mb_strlen($comentario) > 500) {
+            return 'comentario_largo';
+        }
+        if (!$this->model->responderConsulta((int) $c['IdConsulta'], json_encode($guardar), $comentario !== '' ? $comentario : null)) {
+            return 'usada';
+        }
+
+        $lineas = [];
+        foreach ($r['preguntas'] as $codigo => $texto) {
+            $lineas[] = ($guardar[$codigo] ? 'Sí' : 'No') . ' - ' . $texto;
+        }
+        $cuerpo = "Respuesta a la consulta de seguimiento (pedido {$c['Referencia']}):\n" . implode("\n", $lineas)
+            . ($comentario !== '' ? "\n\nComentario: {$comentario}" : '');
+        if ($c['IdConversacion']) {
+            $this->model->guardarEntrante((int) $c['IdConversacion'], $cuerpo, null);
+        }
+        Audit::log('CONSULTA_RESPONDIDA', 'ConsultaSeguimiento', (string) $c['IdConsulta'], [
+            'contacto' => (int) $c['IdContacto'], 'respuestas' => $guardar,
+        ], 'proveedor');
+        return 'ok';
+    }
+
+    // ========================================================
+    // CANAL WEB (portal del proveedor)
+    // ========================================================
+
+    /** Conversación web continua del contacto; se crea la primera vez. */
+    private function conversacionWeb(int $idContacto, string $etiqueta): int
+    {
+        $conv = $this->model->conversacionAbierta($idContacto, 'WEB');
+        return $conv ? (int) $conv['IdConversacion']
+            : $this->model->crearConversacion($idContacto, 'WEB', null, $etiqueta);
+    }
+
+    /**
+     * Personal (o agente) escribe al proveedor por el chat web: se entrega al instante.
+     * Si escribe una persona, la conversación pasa a atención PERSONA (el agente se calla).
+     */
+    private function enviarWeb(int $idContacto, string $cuerpo, ?int $idConversacion, string $remitenteTipo, ?string $idUsuario, string $etiqueta): array
+    {
+        if ($idConversacion !== null) {
+            $conv = $this->model->conversacion($idConversacion);
+            if (!$conv || (int) $conv['IdContacto'] !== $idContacto || $conv['Canal'] !== 'WEB') {
+                throw new MensajeriaException('La conversación no corresponde al contacto y canal indicados.');
+            }
+        } else {
+            $idConversacion = $this->conversacionWeb($idContacto, $etiqueta);
+        }
+
+        $idMensaje = $this->model->guardarSalienteWeb($idConversacion, $cuerpo, $remitenteTipo, $idUsuario, $etiqueta);
+        if ($remitenteTipo === 'USUARIO') {
+            $this->model->establecerAtencion($idConversacion, 'PERSONA', $idUsuario);
+        }
+        Audit::log('MENSAJE_ENVIADO', 'Mensaje', (string) $idMensaje, [
+            'canal' => 'WEB', 'contacto' => $idContacto, 'remitente' => $remitenteTipo,
+        ], null, $idUsuario);
+
+        return ['idMensaje' => $idMensaje, 'idConversacion' => $idConversacion];
+    }
+
+    /**
+     * Chat del proveedor autenticado. La identidad sale SIEMPRE de la sesión: no hay ids que
+     * el cliente pueda manipular para leer la conversación de otro proveedor.
+     *
+     * @return array{contacto:array, idConversacion:?int, atencion:string}
+     * @throws MensajeriaException 403 si la cuenta no tiene un contacto vinculado
+     */
+    private function contextoPortal(string $idUsuario): array
+    {
+        $contacto = $this->model->contactoPorUsuario($idUsuario);
+        if (!$contacto) {
+            throw new MensajeriaException('Su cuenta aún no está vinculada a un contacto. Pida al equipo que la active.', 403);
+        }
+        $conv = $this->model->conversacionAbierta((int) $contacto['IdContacto'], 'WEB');
+        $atencion = 'AGENTE';
+        if ($conv) {
+            $completa = $this->model->conversacion((int) $conv['IdConversacion']);
+            $atencion = $completa['Atencion'] ?? 'AGENTE';
+        }
+        return [
+            'contacto'       => $contacto,
+            'idConversacion' => $conv ? (int) $conv['IdConversacion'] : null,
+            'atencion'       => $atencion,
+        ];
+    }
+
+    /** Lectura incremental del chat del proveedor (mensajes con id > $desde). */
+    public function leerPortal(string $idUsuario, int $desde = 0): array
+    {
+        $ctx = $this->contextoPortal($idUsuario);
+        $mensajes = $ctx['idConversacion'] ? $this->model->mensajesWeb($ctx['idConversacion'], max(0, $desde)) : [];
+        return [
+            'contacto'    => ['nombre' => $ctx['contacto']['Nombre'], 'organizacion' => $ctx['contacto']['Organizacion']],
+            'atencion'    => $ctx['atencion'],
+            'agenteActivo' => (bool) $this->cfg['agente']['habilitado'],
+            'mensajes'    => $mensajes,
+        ];
+    }
+
+    /** El proveedor escribe en su chat. */
+    public function escribirPortal(string $idUsuario, string $cuerpo, string $etiqueta): array
+    {
+        $ctx = $this->contextoPortal($idUsuario);
+
+        $cuerpo = trim($cuerpo);
+        if ($cuerpo === '') {
+            throw new MensajeriaException('El mensaje no puede estar vacío.');
+        }
+        $max = (int) $this->cfg['limites']['cuerpo_web_max'];
+        if (mb_strlen($cuerpo) > $max) {
+            throw new MensajeriaException("El mensaje supera el máximo de {$max} caracteres.");
+        }
+        if ($this->model->entrantesWebRecientes($idUsuario) >= (int) $this->cfg['limites']['web_por_minuto_usuario']) {
+            throw new MensajeriaException('Está escribiendo muy rápido. Espere unos segundos.', 429);
+        }
+
+        $idConv = $ctx['idConversacion'] ?? $this->conversacionWeb((int) $ctx['contacto']['IdContacto'], $etiqueta);
+        $pendiente = $ctx['atencion'] === 'AGENTE' && $this->cfg['agente']['habilitado'];
+        $idMensaje = $this->model->guardarEntranteWeb($idConv, $cuerpo, $idUsuario, $pendiente);
+
+        Audit::log('MENSAJE_RECIBIDO', 'Mensaje', (string) $idMensaje, ['canal' => 'WEB'], null, $idUsuario);
+        return ['idMensaje' => $idMensaje];
+    }
+
+    /** Traspasa una conversación web a una persona o la devuelve al agente. */
+    public function cambiarAtencion(int $idConversacion, string $atencion, ?string $idUsuario): void
+    {
+        $conv = $this->model->conversacion($idConversacion);
+        if (!$conv || $conv['Canal'] !== 'WEB') {
+            throw new MensajeriaException('Conversación web no encontrada.', 404);
+        }
+        if (!in_array($atencion, ['AGENTE', 'PERSONA'], true)) {
+            throw new MensajeriaException('Atención inválida.');
+        }
+        if ($atencion === 'AGENTE' && !$this->cfg['agente']['habilitado']) {
+            throw new MensajeriaException('El agente no está configurado en el servidor.', 409);
+        }
+        $this->model->establecerAtencion($idConversacion, $atencion, $idUsuario);
+        Audit::log('CONVERSACION_ATENCION', 'Conversacion', (string) $idConversacion, ['atencion' => $atencion], null, $idUsuario);
+    }
+
+    // ========================================================
+    // AGENTE (lo ejecuta el proceso en segundo plano)
+    // ========================================================
+
+    /** Responde las conversaciones web pendientes. @return int respuestas generadas */
+    public function procesarAgente(): int
+    {
+        if (!$this->cfg['agente']['habilitado']) {
+            return 0;
+        }
+        $agente = new AgenteService($this->cfg['agente']);
+        $hechas = 0;
+        $ultimoError = null;
+        $trabajo = false;
+
+        foreach ($this->model->conversacionesConPendienteAgente(3) as $fila) {
+            $trabajo = true;
+            $idConv = (int) $fila['IdConversacion'];
+            $conv = $this->model->conversacion($idConv);
+            if (!$conv) {
+                $this->model->limpiarPendientesAgente($idConv);
+                continue;
+            }
+            $historial = array_map(fn(array $m) => [
+                'role'    => $m['Direccion'] === 'ENTRANTE' ? 'user' : 'assistant',
+                'content' => (string) $m['Cuerpo'],
+            ], $this->model->ultimosMensajes($idConv, (int) $this->cfg['agente']['contexto']));
+
+            try {
+                $contacto = $this->model->contacto((int) $conv['IdContacto']);
+                $texto = $agente->responder(
+                    AgenteService::instrucciones((string) $conv['ContactoNombre'], $contacto['Organizacion'] ?? null),
+                    $historial
+                );
+                // Si una persona tomó la conversación mientras el agente pensaba, no se responde
+                $actual = $this->model->conversacion($idConv);
+                if (!$actual || $actual['Atencion'] !== 'AGENTE') {
+                    $this->model->limpiarPendientesAgente($idConv);
+                    continue;
+                }
+                $this->model->guardarSalienteWeb($idConv, $texto, 'AGENTE', null, 'AGENTE');
+                $this->model->limpiarPendientesAgente($idConv);
+                $hechas++;
+            } catch (\Throwable $e) {
+                $permanente = $e instanceof MensajeriaException && $e->esPermanente();
+                $intentos = (int) $fila['Intentos'] + 1;
+                $this->model->sumarIntentoAgente($idConv);
+                $motivo = $e instanceof \RuntimeException ? $e->getMessage() : 'Error interno del agente.';
+                $ultimoError = $motivo;
+                Logger::warning('Falla del agente', ['conversacion' => $idConv, 'error' => $motivo, 'intento' => $intentos]);
+
+                if ($permanente || $intentos >= (int) $this->cfg['agente']['max_intentos']) {
+                    $this->model->guardarSalienteWeb(
+                        $idConv,
+                        'Un integrante del equipo continuará esta conversación en cuanto pueda. Gracias por su paciencia.',
+                        'AGENTE', null, 'AGENTE'
+                    );
+                    $this->model->establecerAtencion($idConv, 'PERSONA', null);
+                    Audit::log('AGENTE_FALLIDO', 'Conversacion', (string) $idConv, ['motivo' => $motivo], 'sistema');
+                }
+            }
+        }
+        if ($trabajo) {
+            $this->model->guardarEstadoSync('AGENTE', null, $ultimoError);
+        }
+        return $hechas;
     }
 
     /** Conversación con sus mensajes en orden cronológico. */
@@ -210,7 +588,13 @@ class MensajeriaService
 
         $c = $this->cfg['email'];
         $smtp = new SmtpClient($c['smtp_host'], $c['smtp_port'], $c['usuario'], $c['password'], $c['remitente_nombre']);
-        return $smtp->enviar($contacto['Email'], $asunto, (string) $msg['Cuerpo'], $enRespuestaA, $referencias);
+        $html  = !empty($msg['CuerpoHtml']) ? (string) $msg['CuerpoHtml'] : null;
+        $texto = (string) $msg['Cuerpo'];
+        if ($html !== null && preg_match('/href="(https?:[^"]+)"/', $html, $m)) {
+            // Alternativa de texto: el enlace solo viaja en el correo, no se guarda en el texto visible al personal
+            $texto .= "\n\nResponder y confirmar: " . html_entity_decode($m[1], ENT_QUOTES, 'UTF-8');
+        }
+        return $smtp->enviar($contacto['Email'], $asunto, $texto, $enRespuestaA, $referencias, $html);
     }
 
     private function enviarTelegram(array $msg): string

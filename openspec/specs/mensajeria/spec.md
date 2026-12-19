@@ -3,7 +3,7 @@
 **Slug:** `mensajeria` · **Ruta:** `/mensajeria` (`/api/mensajeria/*`) · **Schema:** `prc`
 
 ## Propósito
-Enviar y recibir mensajes por correo y Telegram con contactos registrados, guardándolos en conversaciones con estado y auditoría. Es la base para que un agente converse más adelante.
+Enviar y recibir mensajes por correo, Telegram y chat web con contactos registrados, guardándolos en conversaciones con estado y auditoría. Es la base para que un agente converse más adelante.
 
 ## Requirements
 
@@ -90,3 +90,72 @@ El sistema DEBE registrar con `Audit::log` la creación, edición y baja de cont
 - **DADO** un usuario con permiso que envía un mensaje
 - **CUANDO** el sistema lo encola
 - **ENTONCES** queda una entrada de auditoría con el usuario, el contacto y el canal, sin el cuerpo completo del mensaje
+
+### Requirement: Canal web para proveedores
+El sistema DEBE ofrecer un chat web a usuarios con rol Proveedor vinculados a un contacto, guardando sus mensajes en una conversación continua del canal `WEB`.
+
+#### Scenario: Aislamiento entre proveedores
+- **DADO** dos proveedores con sus cuentas vinculadas a contactos distintos
+- **CUANDO** el primero consulta el chat
+- **ENTONCES** solo recibe los mensajes de su propia conversación
+
+#### Scenario: Proveedor sin vínculo
+- **DADO** un usuario Proveedor sin contacto vinculado
+- **CUANDO** consulta o escribe en el chat
+- **ENTONCES** el sistema responde 403
+
+#### Scenario: Acceso a la bandeja del personal
+- **DADO** un usuario con rol Proveedor
+- **CUANDO** llama a cualquier ruta de `/api/mensajeria`
+- **ENTONCES** el sistema responde 403
+
+### Requirement: Traspaso agente / persona
+El sistema DEBE permitir que el personal con permiso PUT tome una conversación web (Atención = PERSONA) o la devuelva al agente, y el agente NO DEBE responder mientras la atienda una persona.
+
+#### Scenario: Persona responde
+- **DADO** una conversación web en atención PERSONA
+- **CUANDO** el proveedor escribe
+- **ENTONCES** el mensaje queda sin respuesta automática del agente
+
+### Requirement: Agente de IA
+El sistema DEBE responder los mensajes web con un agente de IA solo si `ANTHROPIC_API_KEY` está configurada, con instrucciones fijas, tratando el texto del proveedor como dato no confiable y sin acceso a datos de otros proveedores.
+
+#### Scenario: Agente sin clave
+- **DADO** que falta `ANTHROPIC_API_KEY`
+- **CUANDO** el proveedor escribe
+- **ENTONCES** el mensaje se guarda, el agente no responde y el chat indica atención por el equipo
+
+#### Scenario: Falla del agente
+- **DADO** que la API del agente falla repetidamente
+- **CUANDO** se agotan los reintentos
+- **ENTONCES** la conversación pasa a PERSONA y se registra en auditoría
+
+### Requirement: Consulta de seguimiento por correo
+El sistema SHALL permitir a personal autorizado enviar a un contacto con correo una consulta sobre un pedido, con preguntas elegidas de un catálogo fijo, y recibir la confirmación mediante un enlace de un solo uso sin iniciar sesión.
+
+#### Scenario: Envío
+- **CUANDO** personal con permiso envía una consulta con referencia y al menos una pregunta válida
+- **ENTONCES** se encola un correo HTML con botón de confirmación y queda una consulta PENDIENTE
+
+#### Scenario: Confirmación
+- **CUANDO** el proveedor abre el enlace vigente, responde y confirma
+- **ENTONCES** la consulta pasa a RESPONDIDA y la respuesta aparece como mensaje entrante en el hilo
+
+#### Scenario: Enlace inválido, vencido o ya usado
+- **CUANDO** se abre o confirma un enlace inexistente, vencido o usado
+- **ENTONCES** se muestra un mensaje genérico y no se modifica nada
+
+#### Scenario: Abrir el enlace no confirma
+- **CUANDO** un escáner de correo hace GET al enlace
+- **ENTONCES** no cambia el estado; solo POST registra la respuesta
+
+### Requirement: Proveedor de IA configurable para el agente
+El agente del chat web SHALL poder usar Gemini (capa gratuita) o Claude, elegido por `AGENTE_PROVEEDOR` o, si se omite, por la clave disponible (Gemini primero). La clave viaja en cabecera, nunca en la URL ni en logs.
+
+#### Scenario: Credencial o modelo inválido
+- **CUANDO** el proveedor rechaza la clave o el modelo no existe
+- **ENTONCES** el error es permanente y la conversación pasa a PERSONA de inmediato
+
+#### Scenario: Límite de cuota
+- **CUANDO** el proveedor responde 429 o 5xx
+- **ENTONCES** se reintenta y, agotados los intentos, pasa a PERSONA con mensaje de cortesía

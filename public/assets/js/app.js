@@ -442,6 +442,11 @@ const SGR = {
             this.state.permisos = result.data.permisos || [];
             localStorage.setItem('sgr_permisos', JSON.stringify(this.state.permisos));
             this.renderMenu(result.data.menu);
+
+            // Cuenta de proveedor (solo tiene el portal): entra directo a su chat
+            if (this.hasPermission('/portal', 'GET') && !this.hasPermission('/dashboard', 'GET')) {
+                this.navigate('/portal', '/api/portal');
+            }
         }
     },
 
@@ -841,4 +846,17 @@ const SGR = {
 };
 
 // Inicializar cuando el DOM esté listo
+// Evita cerrar modales al soltar el mouse sobre el fondo tras arrastrar
+// (p. ej. seleccionar texto en un input y soltar fuera del formulario):
+// el "click" solo cuenta si el mousedown también ocurrió sobre el overlay.
+(() => {
+    let downTarget = null;
+    document.addEventListener('mousedown', e => { downTarget = e.target; }, true);
+    document.addEventListener('click', e => {
+        if (e.target.classList && e.target.classList.contains('modal-overlay') && downTarget !== e.target) {
+            e.stopImmediatePropagation();
+        }
+    }, true);
+})();
+
 document.addEventListener('DOMContentLoaded', () => SGR.init());

@@ -269,6 +269,7 @@ class Database
             'prc.Conversaciones'            => 'IdConversacion',
             'prc.Mensajes'                  => 'IdMensaje',
             'prc.EstadoSincronizacion'      => 'IdEstadoSincronizacion',
+            'prc.ConsultasSeguimiento'     => 'IdConsulta',
         ];
 
         return $pkMap[$table] ?? 'id';

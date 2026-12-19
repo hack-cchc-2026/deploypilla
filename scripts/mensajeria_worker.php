@@ -53,9 +53,10 @@ $ultimoImap    = 0;
 $fallosDb      = 0;
 
 salida('Worker de mensajería iniciado. Correo: ' . ($canales['EMAIL'] ? 'habilitado' : 'DESHABILITADO')
-    . ' · Telegram: ' . ($canales['TELEGRAM'] ? 'habilitado' : 'DESHABILITADO'));
-if (!$canales['EMAIL'] && !$canales['TELEGRAM']) {
-    salida('Ningún canal configurado (MAIL_USER, MAIL_APP_PASSWORD, TELEGRAM_BOT_TOKEN). Esperando configuración...');
+    . ' · Telegram: ' . ($canales['TELEGRAM'] ? 'habilitado' : 'DESHABILITADO')
+    . ' · Agente: ' . ($canales['AGENTE'] ? 'habilitado' : 'DESHABILITADO'));
+if (!$canales['EMAIL'] && !$canales['TELEGRAM'] && !$canales['AGENTE']) {
+    salida('Nada configurado (MAIL_*, TELEGRAM_BOT_TOKEN, GEMINI_API_KEY / ANTHROPIC_API_KEY). Esperando configuración...');
 }
 
 do {
@@ -72,6 +73,18 @@ do {
     } catch (\Throwable $e) {
         Logger::exception($e, ['origen' => 'worker.cola']);
         salida('Error al procesar la cola: ' . $e->getMessage());
+    }
+
+    if ($canales['AGENTE']) {
+        try {
+            $n = $svc->procesarAgente();
+            if ($n > 0) {
+                salida("Agente: {$n} respuesta(s) en el chat web");
+            }
+        } catch (\Throwable $e) {
+            Logger::exception($e, ['origen' => 'worker.agente']);
+            salida('Error en el agente: ' . ($e instanceof \RuntimeException ? $e->getMessage() : 'error interno'));
+        }
     }
 
     if ($canales['EMAIL'] && (time() - $ultimoImap >= $intervaloImap || $unaVez)) {
