@@ -678,6 +678,15 @@ class MensajeriaService
     private function procesarCorreoEntrante(MimeMessage $msg): bool
     {
         $contacto = $this->model->contactoPorEmail($msg->de);
+        // Un usuario interno (Comprador o administrador) que envió una orden de compra al proveedor con el sistema en copia:
+        // la ingresa el agente. Si además es un contacto, solo se toma como orden cuando la IA reconoce una orden de compra.
+        try {
+            if ((new OcCorreoService($this->cfg))->procesar($msg, $contacto !== null)) {
+                return false;   // no es un mensaje de conversación
+            }
+        } catch (\Throwable $e) {
+            Logger::exception($e, ['origen' => __METHOD__]);
+        }
         if (!$contacto) {
             $dominio = substr(strrchr($msg->de, '@') ?: '@?', 1);
             Logger::info('Mensajería: correo de remitente no registrado descartado', ['dominio' => $dominio]);

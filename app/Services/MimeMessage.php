@@ -2,9 +2,10 @@
 /**
  * ObraSync - Lector mínimo de mensajes MIME (RFC 5322)
  *
- * Extrae de un correo crudo: remitente, Message-ID, In-Reply-To, References,
+ * Extrae de un correo crudo: remitente, destinatarios, Message-ID, In-Reply-To, References,
  * asunto y el cuerpo en TEXTO PLANO (si solo hay HTML, se reduce a texto).
- * Ignora adjuntos. No ejecuta ni conserva HTML.
+ * Los adjuntos solo se leen si son PDF o imagen (PNG, JPG, WEBP), con tope de cantidad y tamaño
+ * y verificando su contenido real. No ejecuta ni conserva HTML.
  */
 
 namespace App\Services;
@@ -17,6 +18,18 @@ class MimeMessage
     public string $referencias = '';
     public string $asunto = '';
     public string $cuerpo = '';
+    /** @var string[] correos de Para / Cc (minúsculas) */
+    public array $para = [];
+    public array $cc = [];
+    /** Cabecera Authentication-Results del servidor receptor (la primera, la que agregó el propio servidor), en minúsculas */
+    public string $autenticacion = '';
+    /** Respuesta automática o correo masivo (no se contesta ni se procesa como orden) */
+    public bool $automatico = false;
+    /** @var array<int,array{nombre:string,mime:string,datos:string}> PDF e imágenes (bytes) */
+    public array $adjuntos = [];
+
+    public const MAX_ADJUNTOS = 3;
+    public const MAX_BYTES_ADJUNTO = 4_000_000;
 
     public static function parsear(string $crudo): self
     {
@@ -32,7 +45,89 @@ class MimeMessage
 
         $texto = self::textoDeParte($cab, $cuerpoRaw);
         $m->cuerpo = self::sinCita($texto);
+
+        $m->para = self::direcciones($cab['to'] ?? '');
+        $m->cc = self::direcciones($cab['cc'] ?? '');
+        $m->autenticacion = strtolower($cab['authentication-results'] ?? '');
+        $auto = strtolower(trim($cab['auto-submitted'] ?? ''));
+        $m->automatico = ($auto !== '' && $auto !== 'no')
+            || in_array(strtolower(trim($cab['precedence'] ?? '')), ['bulk', 'junk', 'list', 'auto_reply'], true)
+            || isset($cab['x-autoreply']) || isset($cab['x-autorespond']);
+        self::adjuntos($cab, $cuerpoRaw, $m->adjuntos);
         return $m;
+    }
+
+    /** @return string[] correos válidos de una cabecera Para/Cc, en minúsculas y sin repetir */
+    private static function direcciones(string $valor): array
+    {
+        preg_match_all('/[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/', $valor, $m);
+        return array_values(array_unique(array_map('strtolower', $m[0] ?? [])));
+    }
+
+    /** Recorre las partes y junta los PDF e imágenes permitidos (con tope de cantidad y tamaño). */
+    private static function adjuntos(array $cab, string $cuerpo, array &$salida, int $nivel = 0): void
+    {
+        if ($nivel > 6 || count($salida) >= self::MAX_ADJUNTOS) {
+            return;
+        }
+        $tipoCompleto = $cab['content-type'] ?? 'text/plain';
+        $tipo = strtolower(trim(explode(';', $tipoCompleto)[0]));
+
+        if (str_starts_with($tipo, 'multipart/')) {
+            if (!preg_match('/boundary="?([^";\s]+)"?/i', $tipoCompleto, $mm)) {
+                return;
+            }
+            $partes = explode('--' . $mm[1], $cuerpo);
+            array_shift($partes);
+            foreach ($partes as $parte) {
+                $parte = ltrim($parte, "\n");
+                if (str_starts_with($parte, '--')) {
+                    break;
+                }
+                [$pCabRaw, $pCuerpo] = self::separar($parte);
+                self::adjuntos(self::cabeceras($pCabRaw), $pCuerpo, $salida, $nivel + 1);
+            }
+            return;
+        }
+
+        if (!in_array($tipo, ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'], true)) {
+            return;
+        }
+        $cte = strtolower(trim($cab['content-transfer-encoding'] ?? '7bit'));
+        if ($cte === 'base64') {
+            // Un base64 cortado (correo truncado) tiene un largo que no es múltiplo de 4: el adjunto está incompleto
+            if (strlen(preg_replace('/[^A-Za-z0-9+\/=]/', '', $cuerpo) ?? '') % 4 !== 0) {
+                return;
+            }
+        }
+        $datos = match ($cte) {
+            'base64' => (string) base64_decode(preg_replace('/\s+/', '', $cuerpo) ?? '', false),
+            'quoted-printable' => quoted_printable_decode($cuerpo),
+            default => $cuerpo,
+        };
+        if ($datos === '' || strlen($datos) > self::MAX_BYTES_ADJUNTO) {
+            return;
+        }
+        // El tipo declarado no basta: se verifica el contenido real
+        $real = match (true) {
+            str_starts_with($datos, '%PDF-') => 'application/pdf',
+            str_starts_with($datos, "\x89PNG\r\n\x1a\n") => 'image/png',
+            str_starts_with($datos, "\xFF\xD8\xFF") => 'image/jpeg',
+            str_starts_with($datos, 'RIFF') && substr($datos, 8, 4) === 'WEBP' => 'image/webp',
+            default => null,
+        };
+        if ($real === null || $real !== $tipo) {
+            return;
+        }
+        if ($real === 'application/pdf' && !str_contains(substr($datos, -2048), '%%EOF')) {
+            return;   // PDF cortado o dañado
+        }
+        $nombre = 'adjunto';
+        if (preg_match('/(?:filename|name)\*?="?([^";]+)"?/i', ($cab['content-disposition'] ?? '') . ';' . $tipoCompleto, $nm)) {
+            $nombre = self::decodificarCabecera($nm[1]);
+        }
+        $nombre = mb_substr(preg_replace('/[^\p{L}\p{N} ._\-]/u', '', $nombre) ?? 'adjunto', 0, 80) ?: 'adjunto';
+        $salida[] = ['nombre' => $nombre, 'mime' => $tipo, 'datos' => $datos];
     }
 
     /** @return array{0:string,1:string} cabeceras y cuerpo */

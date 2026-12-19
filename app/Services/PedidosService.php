@@ -739,7 +739,7 @@ class PedidosService
             $this->model->reemplazarItems($id, $d['items'], $etiqueta);
             $idEv = $this->model->insertarEvento([
                 'idOrdenCompra' => $id, 'estadoAnterior' => null, 'estadoNuevo' => 'BORRADOR',
-                'rolActor' => 'EMISOR', 'idUsuarioActor' => $ctx['idUsuario'], 'canal' => in_array($canal, ['WEB', 'ENLACE'], true) ? $canal : 'WEB', 'eta' => null,
+                'rolActor' => 'EMISOR', 'idUsuarioActor' => $ctx['idUsuario'], 'canal' => in_array($canal, ['WEB', 'ENLACE', 'CORREO'], true) ? $canal : 'WEB', 'eta' => null,
                 'observaciones' => 'Orden de compra creada.', 'evidenciaJson' => null,
                 'itemsJson' => json_encode($d['items'], JSON_UNESCAPED_UNICODE),
             ], $etiqueta);
@@ -998,7 +998,7 @@ class PedidosService
      */
     public function transicionar(array $ctx, int $id, array $in, string $canal = 'WEB'): array
     {
-        $canal = in_array($canal, ['WEB', 'AGENTE_IA', 'ENLACE', 'VOZ'], true) ? $canal : 'WEB';
+        $canal = in_array($canal, ['WEB', 'AGENTE_IA', 'ENLACE', 'VOZ', 'CORREO'], true) ? $canal : 'WEB';
         $estadoNuevo = (string) ($in['estadoNuevo'] ?? '');
         $db = $this->model->db();
 
