@@ -163,6 +163,8 @@ class Router
         $this->addRoute('GET', '/api/pedidos/indicadores', 'App\\Controllers\\PedidosController', 'indicadores');
         $this->addRoute('POST', '/api/pedidos/transicion', 'App\\Controllers\\PedidosController', 'transicion');
         $this->addRoute('POST', '/api/pedidos/interpretar', 'App\\Controllers\\PedidosController', 'interpretar');
+        $this->addRoute('POST', '/api/pedidos/retiros', 'App\\Controllers\\PedidosController', 'crearRetiro');
+        $this->addRoute('POST', '/api/pedidos/cierre', 'App\\Controllers\\PedidosController', 'cerrarOrden');
         $this->addRoute('POST', '/api/pedidos/obras', 'App\\Controllers\\PedidosController', 'crearObra');
         $this->addRoute('GET', '/api/pedidos/enlace/destinatarios', 'App\\Controllers\\PedidosController', 'enlaceDestinatarios');
         $this->addRoute('POST', '/api/pedidos/enlace', 'App\\Controllers\\PedidosController', 'enlace');

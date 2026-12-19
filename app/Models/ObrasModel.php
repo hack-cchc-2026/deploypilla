@@ -141,7 +141,7 @@ class ObrasModel
     }
 
     /** Estados que ya no ocupan el calendario (la orden se rechazó o ya se recibió). */
-    private const ESTADOS_LIBRES = "'RECHAZADA', 'INGRESADO_A_BODEGA', 'RECEPCION_CONFORME', 'RECEPCION_RECHAZADA'";
+    private const ESTADOS_LIBRES = "'RECHAZADA', 'INGRESADO_A_BODEGA', 'RECEPCION_CONFORME', 'RECEPCION_RECHAZADA', 'EN_EJECUCION', 'CERRADA'";
 
     /** Bloquea la fila de la obra hasta el fin de la transacción: serializa las reservas simultáneas. */
     public function bloquear(int $idObra): void

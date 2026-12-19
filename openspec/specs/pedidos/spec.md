@@ -301,3 +301,25 @@ El sistema DEBE abrir, mediante el proceso en segundo plano (cada 60 s), una ale
 - **DADO** un pedido en ruta sin novedades hace 5 h y sin ETA, cuya ventana comienza en 2 h
 - **CUANDO** el proceso en segundo plano evalúa las alertas
 - **ENTONCES** se abren `SIN_SEGUIMIENTO` y `SIN_ETA`, y al llegar una novedad pasan a resueltas
+
+### Requirement: El proveedor informa la ruta y el cliente confirma la llegada
+El sistema DEBE permitir que el proveedor (bodega de origen) informe la salida en ruta, reprogramaciones, incidencias y la entrega en destino, y que la obra (rol Recepcionista) confirme que el pedido llegó; el repartidor conserva sus transiciones. (Migración `022_ruta_por_proveedor.sql`.)
+
+#### Scenario: Proveedor sale en ruta y entrega
+- **WHEN** el proveedor, con el pedido en `ENTREGADO_A_TRANSPORTISTA`, informa la ETA y luego marca la entrega
+- **THEN** el pedido pasa por `EN_RUTA` a `ENTREGADO_EN_DESTINO` sin intervención del repartidor
+
+#### Scenario: El cliente confirma la llegada
+- **WHEN** el pedido está `EN_RUTA` y el Recepcionista confirma que llegó
+- **THEN** el pedido pasa a `ENTREGADO_EN_DESTINO` y sigue la inspección de la recepción
+
+### Requirement: El transportista se informa por nombre
+Al entregar la carga al transportista el sistema DEBE pedir solo el nombre de quien retira (texto libre, mínimo 2 caracteres), sin exigir un usuario con rol Repartidor. El nombre se guarda en `Transportista` (migración `023_transportista_texto.sql`).
+
+#### Scenario: Entrega con nombre
+- **WHEN** el proveedor marca "Entregar al transportista" indicando «Juan Pérez»
+- **THEN** el pedido pasa a `ENTREGADO_A_TRANSPORTISTA` y el detalle muestra ese transportista
+
+#### Scenario: Entrega sin nombre
+- **WHEN** el proveedor intenta entregar la carga sin indicar quién retira
+- **THEN** el sistema responde 422 pidiendo el nombre

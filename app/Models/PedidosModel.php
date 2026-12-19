@@ -178,7 +178,8 @@ class PedidosModel
          oc.IdEmisor, oc.IdAprobador, oc.IdRepartidor, oc.EstadoActual,
          oc.VentanaDesde, oc.VentanaHasta, oc.ResponsableRecepcion, oc.PlazoPagoDias,
          oc.FechaEstimadaEntrega, oc.FechaIngresoBodega, oc.FechaUltimoEvento, oc.FechaCreacion,
-         oc.Observaciones";
+         oc.Observaciones, oc.Transportista, oc.Tipo, oc.IdOrdenCompraPadre, oc.MotivoCierre,
+         (SELECT pa.NumeroOC FROM prc.OrdenesCompra pa WHERE pa.IdOrdenCompra = oc.IdOrdenCompraPadre) AS NumeroPadre";
 
     public function listar(array $alcance, ?string $estado, ?int $idObra, ?int $idProveedor, ?string $texto, int $limite = 300): array
     {
@@ -262,7 +263,10 @@ class PedidosModel
             'IdObra'               => $d['idObra'],
             'IdProveedor'          => $d['idProveedor'],
             'IdEmisor'             => $d['idEmisor'],
-            'EstadoActual'         => 'BORRADOR',
+            'EstadoActual'         => $d['estado'] ?? 'BORRADOR',
+            'Tipo'                 => $d['tipo'] ?? 'COMPRA',
+            'IdOrdenCompraPadre'   => $d['idPadre'] ?? null,
+            'IdAprobador'          => $d['idAprobador'] ?? null,
             'VentanaDesde'         => $d['ventanaDesde'],
             'VentanaHasta'         => $d['ventanaHasta'],
             'ResponsableRecepcion' => $d['responsableRecepcion'],
@@ -375,7 +379,48 @@ class PedidosModel
              FROM prc.OrdenesCompra oc
              JOIN prc.Obras o ON o.IdObra = oc.IdObra
              JOIN prc.Contactos ct ON ct.IdContacto = oc.IdProveedor
-             WHERE oc.Activo = 1 AND oc.EstadoActual NOT IN ('RECHAZADA', 'INGRESADO_A_BODEGA', 'BORRADOR')"
+             WHERE oc.Activo = 1 AND oc.EstadoActual NOT IN ('RECHAZADA', 'INGRESADO_A_BODEGA', 'BORRADOR', 'EN_EJECUCION', 'CERRADA')"
+        );
+    }
+
+    // ========================================================
+    // ÓRDENES DE RETIRO (una orden de compra con varias entregas)
+    // ========================================================
+
+    /** Retiros de una orden de compra, en orden de creación. */
+    public function retiros(int $idPadre): array
+    {
+        return $this->db->fetchAll(
+            'SELECT ' . self::COLUMNAS_LISTA . ",
+                    ct.IdUsuario AS ProveedorIdUsuario,
+                    (SELECT COUNT(*) FROM prc.OrdenesCompraDetalle d WHERE d.IdOrdenCompra = oc.IdOrdenCompra AND d.Activo = 1) AS TotalItems
+             FROM prc.OrdenesCompra oc
+             JOIN prc.Obras o ON o.IdObra = oc.IdObra
+             JOIN prc.Contactos ct ON ct.IdContacto = oc.IdProveedor
+             WHERE oc.IdOrdenCompraPadre = :p AND oc.Activo = 1
+             ORDER BY oc.IdOrdenCompra",
+            [':p' => $idPadre]
+        );
+    }
+
+    /** Líneas de todos los retiros de una orden (para calcular el saldo). */
+    public function itemsDeRetiros(int $idPadre): array
+    {
+        return $this->db->fetchAll(
+            'SELECT oc.IdOrdenCompra, oc.EstadoActual, d.SKU, d.CantidadSolicitada, d.CantidadRecibida
+             FROM prc.OrdenesCompra oc
+             JOIN prc.OrdenesCompraDetalle d ON d.IdOrdenCompra = oc.IdOrdenCompra AND d.Activo = 1
+             WHERE oc.IdOrdenCompraPadre = :p AND oc.Activo = 1',
+            [':p' => $idPadre]
+        );
+    }
+
+    /** Siguiente sufijo de retiro (R1, R2…) de una orden. */
+    public function siguienteNumeroRetiro(int $idPadre): int
+    {
+        return 1 + (int) $this->db->fetchColumn(
+            'SELECT COUNT(*) FROM prc.OrdenesCompra WHERE IdOrdenCompraPadre = :p',
+            [':p' => $idPadre]
         );
     }
 

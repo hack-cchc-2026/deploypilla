@@ -209,15 +209,6 @@ class EnlacesService
             $modo = array_reduce($acciones, fn($c, $a) => $c && $a['simple'], true) ? 'CHECK' : 'CHAT';
         }
 
-        $repartidores = [];
-        foreach ($acciones as $a) {
-            if ($a['requiereRepartidor']) {
-                $repartidores = array_map(fn($u) => [
-                    'id' => $u['IdUsuario'], 'nombre' => trim((string) $u['Nombre']) !== '' ? trim((string) $u['Nombre']) : $u['Email'],
-                ], $this->pedidos->model()->repartidores());
-                break;
-            }
-        }
 
         return [
             'modo'     => $modo,
@@ -230,11 +221,10 @@ class EnlacesService
                 'proveedor' => $d['proveedor']['nombre'], 'ventanaDesde' => $d['ventanaDesde'], 'ventanaHasta' => $d['ventanaHasta'],
                 'eta' => $d['fechaEstimadaEntrega'], 'responsableRecepcion' => $d['responsableRecepcion'],
                 'riesgo' => $d['riesgo'], 'alertas' => $d['alertas'], 'siguienteActor' => $d['siguienteActor'],
-                'items' => $d['items'],
+                'items' => $d['items'], 'transportista' => $d['transportista'] ?? null,
                 'eventos' => array_slice(array_reverse($d['eventos']), 0, 5),
             ],
             'acciones'     => $acciones,
-            'repartidores' => $repartidores,
             'resumen'      => $this->pedidos->respuestaConsulta($d),
         ];
     }
@@ -381,7 +371,7 @@ class EnlacesService
             throw new PedidosException('Este paso necesita datos: use el chat para informarlos.', 422);
         }
 
-        $cuerpo = $viaChat ? $in : ['idRepartidor' => $in['idRepartidor'] ?? null];
+        $cuerpo = $viaChat ? $in : ['transportista' => $in['transportista'] ?? null];
         $cuerpo['estadoNuevo'] = $estadoNuevo;
         $canal = !$viaChat ? 'ENLACE' : ($voz ? 'VOZ' : 'AGENTE_IA');
 

@@ -27,6 +27,26 @@
         RECEPCION_RECHAZADA: 'Recepción rechazada', EN_DISPUTA_O_REPOSICION: 'En disputa / reposición',
         INGRESADO_A_BODEGA: 'Ingresado a bodega', RECHAZADA: 'Rechazada', DEVUELTA_EMISOR: 'Devuelta al emisor', BORRADOR: 'Borrador',
     };
+    // Camino normal de un pedido: cada paso es el estado que se alcanza y quién lo hace
+    const RUTA = [
+        ['PENDIENTE_APROBACION', 'Enviada a validación', 'el comprador'],
+        ['APROBADA', 'Validada', 'el aprobador'],
+        ['EN_REVISION_ORIGEN', 'Revisión de stock en origen', 'el proveedor'],
+        ['EN_PREPARACION', 'En preparación', 'el proveedor'],
+        ['EMPACADO', 'Empacado', 'el proveedor'],
+        ['LISTO_PARA_RETIRO', 'Listo para retiro', 'el proveedor'],
+        ['ENTREGADO_A_TRANSPORTISTA', 'Entregado al transportista', 'el proveedor'],
+        ['EN_RUTA', 'En ruta', 'el proveedor'],
+        ['ENTREGADO_EN_DESTINO', 'Entregado en la obra', 'el proveedor lo informa y la obra lo confirma'],
+        ['EN_INSPECCION_RECEPCION', 'Inspección de la recepción', 'la obra (cliente)'],
+        ['INGRESADO_A_BODEGA', 'Ingresado a bodega', 'la obra (cliente)'],
+    ];
+    // Estados fuera del camino normal, ubicados en el paso donde ocurren
+    const EQUIVALE = {
+        REVISION_CON_DIFERENCIAS: 'EN_REVISION_ORIGEN', REPROGRAMADO: 'EN_RUTA', INCIDENCIA_RUTA: 'EN_RUTA',
+        RECEPCION_CONFORME: 'EN_INSPECCION_RECEPCION', RECEPCION_PARCIAL: 'EN_INSPECCION_RECEPCION',
+        RECEPCION_RECHAZADA: 'EN_INSPECCION_RECEPCION', EN_DISPUTA_O_REPOSICION: 'EN_INSPECCION_RECEPCION',
+    };
     const ACTORES = { EMISOR: 'el comprador', APROBADOR: 'el aprobador', BODEGA_ORIGEN: 'la bodega', REPARTIDOR: 'el repartidor', RECEPCIONISTA: 'el recepcionista' };
 
     const est = {
@@ -297,6 +317,7 @@
                 </div>
                 ${p.alertas.map(a => `<div class="en-alerta ${p.riesgo === 'ATRASADO' ? 'critica' : ''}">⚠ ${esc(a.mensaje)}</div>`).join('')}
             </div>
+            ${progresoHtml(p)}
             <div id="en-exito"></div>
             ${cuerpo}
             ${est.chatVisible && d.modo !== 'FINAL' ? chatHtml() : ''}
@@ -304,6 +325,35 @@
                 ${p.eventos.map(e => `<li><strong>${esc(estado(e.estadoNuevo))}</strong><small>${esc(fmt(e.fecha))} · ${esc(e.actor)}${e.observaciones ? ' · ' + esc(e.observaciones) : ''}</small></li>`).join('') || '<li>Sin movimientos.</li>'}
             </ul></div>`;
         enlazar();
+    }
+
+    /** Avance del pedido por su camino normal: qué se hizo, qué toca ahora y qué sigue (con quién). */
+    function progresoHtml(p) {
+        const clave = EQUIVALE[p.estado] || p.estado;
+        const actual = RUTA.findIndex(r => r[0] === clave);
+        if (actual < 0) return '';   // rechazada, devuelta, en ejecución…: no hay camino lineal que mostrar
+        const fin = actual === RUTA.length - 1;
+        const ahora = p.siguienteActor.map(a => ACTORES[a] || a).join(' / ');
+        const pct = Math.round(((actual + (fin ? 1 : 0)) / RUTA.length) * 100);
+        const fila = (r, i) => {
+            const cls = i < actual || (fin && i === actual) ? 'hecho' : i === actual ? 'ahora' : 'falta';
+            const marca = cls === 'hecho' ? '✔' : String(i + 1);
+            const quien = cls === 'ahora' && !fin ? (ahora ? 'espera a ' + ahora : '') : (cls === 'falta' ? r[2] : '');
+            return `<li class="en-paso ${cls}"><span class="en-paso-n">${marca}</span><span class="en-paso-t">${esc(r[1])}${quien ? `<small>${esc(quien)}</small>` : ''}</span></li>`;
+        };
+        const todos = !!est.verPasos;
+        // Resumen: lo que ya se hizo (último), el paso actual y los dos siguientes
+        const visibles = RUTA.map((r, i) => [r, i]).filter(([, i]) => todos || (i >= actual - 1 && i <= actual + 2));
+        const nota = p.estado === 'REVISION_CON_DIFERENCIAS' ? '<p class="en-ayuda">Hay diferencias de stock por resolver antes de preparar el pedido.</p>'
+            : p.estado === 'INCIDENCIA_RUTA' || p.estado === 'REPROGRAMADO' ? '<p class="en-ayuda">El traslado tiene una incidencia o fue reprogramado.</p>'
+            : ['RECEPCION_PARCIAL', 'RECEPCION_RECHAZADA', 'EN_DISPUTA_O_REPOSICION'].includes(p.estado) ? '<p class="en-ayuda">La recepción tuvo diferencias: se resuelve con reposición o disputa.</p>' : '';
+        return `<div class="en-card">
+            <h3 class="en-h">Avance del pedido · ${fin ? 'completo' : 'paso ' + (actual + 1) + ' de ' + RUTA.length}</h3>
+            <div class="en-barra" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><span style="width:${pct}%"></span></div>
+            ${nota}
+            <ol class="en-pasos">${visibles.map(([r, i]) => fila(r, i)).join('')}</ol>
+            <button class="en-btn sec" id="en-ver-pasos" type="button">${todos ? 'Ver menos' : 'Ver todos los pasos'}</button>
+        </div>`;
     }
 
     /** Qué datos pide cada paso, dicho en lenguaje simple. */
@@ -322,7 +372,7 @@
 
     function botonCheck(a) {
         const rep = a.requiereRepartidor
-            ? `<select class="en-select" id="en-rep" aria-label="Transportista"><option value="">¿Quién retira? (transportista)</option>${est.d.repartidores.map(r => `<option value="${esc(r.id)}">${esc(r.nombre)}</option>`).join('')}</select>` : '';
+            ? `<input type="text" class="en-select" id="en-rep" maxlength="150" autocomplete="off" placeholder="¿Quién retira? Nombre del transportista" aria-label="Transportista" value="${esc(est.d.pedido.transportista || '')}">` : '';
         return `${rep}<button class="en-check" data-check="${esc(a.estadoNuevo)}"><span class="en-tic">✔</span><span>${esc(a.etiqueta)}</span></button>`;
     }
 
@@ -347,6 +397,7 @@
     function enlazar() {
         document.querySelectorAll('[data-check]').forEach(b => b.addEventListener('click', () => check(b)));
         document.getElementById('en-ver-chat')?.addEventListener('click', () => { est.chatVisible = !est.chatVisible; pintar(); });
+        document.getElementById('en-ver-pasos')?.addEventListener('click', () => { est.verPasos = !est.verPasos; pintar(); });
         if (document.getElementById('en-chat')) {
             const msgs = document.getElementById('en-msgs');
             est.hist = [];
@@ -400,7 +451,7 @@
         const a = est.d.acciones.find(x => x.estadoNuevo === btn.dataset.check);
         if (!a) return;
         const rep = document.getElementById('en-rep');
-        if (a.requiereRepartidor && (!rep || !rep.value)) { mostrarError('Seleccione quién retira el pedido.'); return; }
+        if (a.requiereRepartidor && (!rep || !rep.value)) { mostrarError('Escriba el nombre de quien retira el pedido.'); return; }
         // Doble toque para confirmar (evita registrar por accidente)
         if (est.armado !== a.estadoNuevo) {
             est.armado = a.estadoNuevo;
@@ -410,7 +461,7 @@
             return;
         }
         est.armado = null;
-        ejecutar({ estadoNuevo: a.estadoNuevo, idRepartidor: rep ? rep.value : undefined }, btn);
+        ejecutar({ estadoNuevo: a.estadoNuevo, transportista: rep ? rep.value.trim() : undefined }, btn);
     }
 
     async function ejecutar(cuerpo, btn) {

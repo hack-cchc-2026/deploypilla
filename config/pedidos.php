@@ -43,7 +43,7 @@ return [
     'alertas_intervalo_seg' => 60,
 
     // Estados finales (no generan alertas ni pendientes)
-    'estados_finales' => ['RECHAZADA', 'INGRESADO_A_BODEGA'],
+    'estados_finales' => ['RECHAZADA', 'INGRESADO_A_BODEGA', 'CERRADA'],
 
     // Estados previos a la salida en ruta (para "sin despacho a tiempo")
     'estados_pre_ruta' => [

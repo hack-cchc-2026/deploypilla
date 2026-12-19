@@ -368,8 +368,8 @@ class OrquestadorService
         // Si la persona escribió el número de una orden, ese manda sobre lo que interprete el modelo (con "¿y la OC-…-00001?"
         // el modelo suele repetir la orden anterior). Solo se toma el primero si nombra uno solo.
         if (in_array($intencion, ['consultar_oc', 'modificar_oc', 'enviar_aprobacion'], true)
-            && preg_match_all('/\bOC[-\s]?(\d{4})[-\s]?(\d{1,6})\b/iu', $texto, $nums, PREG_SET_ORDER) && count($nums) === 1) {
-            $ref = sprintf('OC-%s-%05d', $nums[0][1], (int) $nums[0][2]);
+            && preg_match_all('/\bOC[-\s]?(\d{4})[-\s]?(\d{1,6})(?:-R(\d{1,3}))?\b/iu', $texto, $nums, PREG_SET_ORDER) && count($nums) === 1) {
+            $ref = sprintf('OC-%s-%05d', $nums[0][1], (int) $nums[0][2]) . (isset($nums[0][3]) && $nums[0][3] !== '' ? '-R' . (int) $nums[0][3] : '');
         }
 
         switch ($intencion) {
@@ -1478,6 +1478,16 @@ TXT;
                 : "No: la orden {$p['NumeroOC']} no está asignada a {$proveedorPreguntado}; está asignada a {$prov}.";
         }
         $resp = $asig . ' ' . $this->pedidos->respuestaConsulta($d);
+        if (($d['tipo'] ?? 'COMPRA') === 'RETIRO') {
+            $resp .= ' Es un retiro de la orden ' . $d['numeroPadre'] . '.';
+        } elseif (!empty($d['retiros'])) {
+            $resp .= ' Tiene ' . count($d['retiros']) . ' retiro(s): ' . implode('; ', array_map(
+                fn($x) => $x['numeroOC'] . ' (' . PedidosService::etiquetaEstado($x['estado']) . ')', $d['retiros'])) . '.';
+        }
+        if (!empty($d['saldo']) && in_array($d['estado'], ['APROBADA', 'EN_EJECUCION', 'CERRADA'], true)) {
+            $resp .= ' Saldo por programar: ' . implode(', ', array_map(
+                fn($x) => rtrim(rtrim(number_format($x['saldo'], 2, '.', ''), '0'), '.') . ' de ' . $x['sku'] . ' (pactadas ' . rtrim(rtrim(number_format($x['pactada'], 2, '.', ''), '0'), '.') . ')', $d['saldo'])) . '.';
+        }
         $eventos = array_slice(array_reverse($d['eventos']), 0, 2);
         if ($eventos) {
             $resp .= ' Último movimiento: ' . implode('; antes, ', array_map(fn($e) => PedidosService::etiquetaEstado($e['estadoNuevo']) . ' por ' . $e['actor'], $eventos)) . '.';

@@ -35,7 +35,7 @@ const SGR_Pedidos = {
         ENTREGADO_EN_DESTINO: 'Entregado en destino', EN_INSPECCION_RECEPCION: 'En inspección',
         RECEPCION_CONFORME: 'Recepción conforme', RECEPCION_PARCIAL: 'Recepción parcial',
         RECEPCION_RECHAZADA: 'Recepción rechazada', EN_DISPUTA_O_REPOSICION: 'En disputa / reposición',
-        INGRESADO_A_BODEGA: 'Ingresado a bodega',
+        INGRESADO_A_BODEGA: 'Ingresado a bodega', EN_EJECUCION: 'En ejecución', CERRADA: 'Cerrada',
     },
     ROLES: {
         EMISOR: 'Comprador', APROBADOR: 'Aprobador', BODEGA_ORIGEN: 'Proveedor (bodega)',
@@ -79,7 +79,7 @@ const SGR_Pedidos = {
     textoRiesgo(r) { return { ATRASADO: 'Atrasado', EN_RIESGO: 'En riesgo', OK: 'A tiempo' }[r] || r; },
     claseEstado(e) {
         if (e === 'RECHAZADA' || e === 'RECEPCION_RECHAZADA') return 'badge-danger';
-        if (['INGRESADO_A_BODEGA', 'RECEPCION_CONFORME', 'APROBADA'].includes(e)) return 'badge-success';
+        if (['INGRESADO_A_BODEGA', 'RECEPCION_CONFORME', 'APROBADA', 'CERRADA'].includes(e)) return 'badge-success';
         if (['EN_DISPUTA_O_REPOSICION', 'RECEPCION_PARCIAL', 'INCIDENCIA_RUTA', 'REPROGRAMADO', 'REVISION_CON_DIFERENCIAS', 'DEVUELTA_EMISOR'].includes(e)) return 'badge-warning';
         return 'badge-info';
     },
@@ -359,7 +359,7 @@ const SGR_Pedidos = {
         const espera = p.siguienteActor.length ? p.siguienteActor.map(r => this.rol(r)).join(' / ') : '—';
         return `
         <tr class="ped-fila" data-ver="${Number(p.id)}" tabindex="0">
-            <td><strong>${this.esc(p.numeroOC)}</strong>${p.pendienteMio ? ' <span class="badge badge-info" title="Le toca actuar">Tu turno</span>' : ''}</td>
+            <td><strong>${this.esc(p.numeroOC)}</strong>${p.tipo === 'RETIRO' ? `<br><small>Retiro de ${this.esc(p.numeroPadre)}</small>` : ''}${p.pendienteMio ? ' <span class="badge badge-info" title="Le toca actuar">Tu turno</span>' : ''}</td>
             <td>${this.esc(p.obra.nombre)}</td>
             <td>${this.esc(p.proveedor.nombre)}${p.proveedor.organizacion ? `<br><small>${this.esc(p.proveedor.organizacion)}</small>` : ''}</td>
             <td><span class="badge ${this.claseEstado(p.estado)}">${this.esc(this.estado(p.estado))}</span></td>
@@ -397,7 +397,7 @@ const SGR_Pedidos = {
             `<button class="btn btn-primary btn-sm" data-accion="${this.esc(a.estadoNuevo)}">${this.esc(a.etiqueta)}</button>`).join(' ');
         const editar = d.puedeEditar && this.can('PUT')
             ? '<button class="btn btn-sm" id="ped-editar">Editar orden</button>' : '';
-        const cerrado = ['RECHAZADA', 'INGRESADO_A_BODEGA'].includes(d.estado);
+        const cerrado = ['RECHAZADA', 'INGRESADO_A_BODEGA', 'CERRADA', 'EN_EJECUCION'].includes(d.estado);
         const enlace = !cerrado && this.can('POST')
             ? '<button class="btn btn-sm" id="ped-enlace" title="Link sin contraseña con botón de check, chat y voz">📱 Enlace al celular</button>' : '';
 
@@ -446,6 +446,8 @@ const SGR_Pedidos = {
                 <div><small>ETA informada</small><div>${this.esc(this.fmt(d.fechaEstimadaEntrega))}</div></div>
                 <div><small>Responsable de recepción</small><div>${this.esc(d.responsableRecepcion)}</div></div>
                 <div><small>Plazo de pago</small><div>${this.esc(d.plazoPagoDias)} días</div></div>
+                ${d.tipo === 'RETIRO' ? `<div><small>Orden de compra</small><div><a href="#" data-ver="${Number(d.idOrdenCompraPadre)}">${this.esc(d.numeroPadre)}</a></div></div>` : ''}
+                ${d.motivoCierre ? `<div><small>Motivo del cierre</small><div>${this.esc(d.motivoCierre)}</div></div>` : ''}
             </div>
             ${d.observaciones ? `<p class="ped-obs"><small>Observaciones</small><br>${this.esc(d.observaciones)}</p>` : ''}
 
@@ -455,6 +457,8 @@ const SGR_Pedidos = {
                 <tbody>${items}</tbody>
             </table></div>
 
+            ${this.htmlRetiros(d)}
+
             ${(botones || editar || enlace) ? `<h4 class="ped-sub">Acciones</h4><div class="ped-botones">${botones} ${editar} ${enlace}</div>` : ''}
             <div id="ped-form"></div>
 
@@ -463,6 +467,128 @@ const SGR_Pedidos = {
         if (typeof lucide !== 'undefined') lucide.createIcons();
         document.getElementById('ped-editar')?.addEventListener('click', () => this.abrirFormularioOc(d));
         document.getElementById('ped-enlace')?.addEventListener('click', () => this.abrirEnlace());
+        document.getElementById('ped-retiro-nuevo')?.addEventListener('click', () => this.abrirFormularioRetiro());
+        document.getElementById('ped-orden-cerrar')?.addEventListener('click', () => this.abrirFormularioCierre());
+    },
+
+    // ========================================================
+    // ÓRDENES DE RETIRO (una orden de compra, varias entregas)
+    // ========================================================
+    /** Saldo por producto y retiros de una orden de compra (vacío si no corresponde). */
+    htmlRetiros(d) {
+        if (d.tipo === 'RETIRO' || !d.saldo) return '';
+        const saldo = d.saldo.map(s => `
+            <tr><td>${this.esc(s.sku)}</td><td>${this.esc(s.descripcion)}</td>
+                <td class="text-right">${this.esc(this.num(s.pactada))}</td>
+                <td class="text-right">${this.esc(this.num(s.programada))}</td>
+                <td class="text-right">${this.esc(this.num(s.recibida))}</td>
+                <td class="text-right"><strong>${this.esc(this.num(s.saldo))}</strong></td></tr>`).join('');
+        const retiros = (d.retiros || []).map(r => `
+            <tr class="ped-fila" data-ver="${Number(r.id)}" tabindex="0">
+                <td><strong>${this.esc(r.numeroOC)}</strong></td>
+                <td><small>${this.esc(this.fmt(r.ventanaDesde))}<br>→ ${this.esc(this.fmt(r.ventanaHasta))}</small></td>
+                <td><span class="badge ${this.claseEstado(r.estado)}">${this.esc(this.estado(r.estado))}</span></td>
+                <td><small>${this.esc(this.fmt(r.fechaEstimadaEntrega))}</small></td>
+                <td><span class="badge ${this.claseRiesgo(r.riesgo)}">${this.textoRiesgo(r.riesgo)}</span></td>
+            </tr>`).join('');
+        const botones = [
+            d.puedeProgramarRetiros && this.can('POST') ? '<button class="btn btn-primary btn-sm" id="ped-retiro-nuevo">+ Programar retiro</button>' : '',
+            d.puedeCerrar && this.can('POST') ? '<button class="btn btn-sm" id="ped-orden-cerrar">Cerrar orden</button>' : '',
+        ].filter(Boolean).join(' ');
+        return `
+            <h4 class="ped-sub">Entregas de esta orden <small>(cada retiro tiene su ventana, sus cantidades y su propio recorrido)</small></h4>
+            <div class="table-container"><table>
+                <thead><tr><th>SKU</th><th>Descripción</th><th class="text-right">Pactada</th><th class="text-right">Programada</th><th class="text-right">Recibida</th><th class="text-right">Por programar</th></tr></thead>
+                <tbody>${saldo}</tbody>
+            </table></div>
+            ${retiros ? `<div class="table-container"><table>
+                <thead><tr><th>Retiro</th><th>Ventana</th><th>Estado</th><th>ETA</th><th>Riesgo</th></tr></thead>
+                <tbody>${retiros}</tbody>
+            </table></div>` : '<p class="ped-ayuda">Aún no hay retiros programados.</p>'}
+            ${botones ? `<div class="ped-botones">${botones}</div>` : ''}`;
+    },
+
+    abrirFormularioRetiro() {
+        const d = this.est.detalle;
+        const cont = document.getElementById('ped-form');
+        if (!cont) return;
+        const filas = d.saldo.filter(s => s.saldo > 0).map(s => `
+            <tr data-sku="${this.esc(s.sku)}"><td>${this.esc(s.sku)}</td><td>${this.esc(s.descripcion)}</td>
+                <td class="text-right">${this.esc(this.num(s.saldo))}</td>
+                <td><input type="number" class="form-control ped-ret-cant" min="0" max="${Number(s.saldo)}" step="any" placeholder="0"></td></tr>`).join('');
+        cont.innerHTML = `
+            <h4 class="ped-sub">Programar retiro de ${this.esc(d.numeroOC)}</h4>
+            <p class="ped-ayuda">Indique cuándo se entrega y cuánto de cada producto. La obra valida su horario de recepción.</p>
+            <div class="ped-grid-form">
+                <div class="form-group"><label for="ped-ret-desde">Ventana: desde *</label><input type="datetime-local" id="ped-ret-desde" class="form-control"></div>
+                <div class="form-group"><label for="ped-ret-hasta">Ventana: hasta *</label><input type="datetime-local" id="ped-ret-hasta" class="form-control"></div>
+                <div class="form-group"><label for="ped-ret-resp">Responsable de la recepción</label><input type="text" id="ped-ret-resp" class="form-control" maxlength="150" value="${this.esc(d.responsableRecepcion)}"></div>
+            </div>
+            <div class="table-container"><table>
+                <thead><tr><th>SKU</th><th>Descripción</th><th class="text-right">Por programar</th><th>Cantidad de este retiro</th></tr></thead>
+                <tbody>${filas}</tbody>
+            </table></div>
+            <div class="form-group"><label for="ped-ret-obs">Observaciones</label><textarea id="ped-ret-obs" class="form-control" rows="2" maxlength="1000"></textarea></div>
+            <div class="ped-errores" id="ped-f-errores" role="alert"></div>
+            <div class="ped-botones"><button class="btn btn-primary btn-sm" id="ped-ret-guardar">Programar retiro</button>
+                <button class="btn btn-sm" id="ped-ret-cancelar">Cancelar</button></div>`;
+        document.getElementById('ped-ret-cancelar').addEventListener('click', () => { cont.innerHTML = ''; });
+        document.getElementById('ped-ret-guardar').addEventListener('click', () => this.guardarRetiro());
+        cont.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    },
+
+    async guardarRetiro() {
+        const d = this.est.detalle;
+        const items = [...document.querySelectorAll('#ped-form tr[data-sku]')]
+            .map(tr => ({ sku: tr.dataset.sku, cantidad: tr.querySelector('.ped-ret-cant').value }))
+            .filter(i => i.cantidad !== '' && Number(i.cantidad) > 0);
+        const body = {
+            id: d.id, items,
+            ventanaDesde: this.aIso(document.getElementById('ped-ret-desde').value),
+            ventanaHasta: this.aIso(document.getElementById('ped-ret-hasta').value),
+            responsableRecepcion: document.getElementById('ped-ret-resp').value.trim(),
+            observaciones: document.getElementById('ped-ret-obs').value.trim(),
+        };
+        const btn = document.getElementById('ped-ret-guardar');
+        btn.disabled = true;
+        const r = await SGR.api('/api/pedidos/retiros', { method: 'POST', body });
+        btn.disabled = false;
+        if (r && r.success) {
+            SGR.toast('Retiro programado: el proveedor recibió el aviso por correo.', 'success');
+            await this.abrirDetalle(d.id);
+            this.cargarLista(true);
+        } else {
+            this.mostrarErrores(r);
+        }
+    },
+
+    abrirFormularioCierre() {
+        const d = this.est.detalle;
+        const cont = document.getElementById('ped-form');
+        if (!cont) return;
+        const pend = d.saldo.filter(s => s.pactada - s.recibida > 0);
+        cont.innerHTML = `
+            <h4 class="ped-sub">Cerrar ${this.esc(d.numeroOC)}</h4>
+            <p class="ped-ayuda">${pend.length ? 'Queda sin recibir: ' + pend.map(s => this.esc(this.num(s.pactada - s.recibida)) + ' de ' + this.esc(s.sku)).join(', ') + '. ' : ''}Al cerrar no se podrán programar más retiros.</p>
+            <div class="form-group"><label for="ped-cierre-motivo">Motivo del cierre *</label><textarea id="ped-cierre-motivo" class="form-control" rows="2" maxlength="500"></textarea></div>
+            <div class="ped-errores" id="ped-f-errores" role="alert"></div>
+            <div class="ped-botones"><button class="btn btn-primary btn-sm" id="ped-cierre-guardar">Cerrar orden</button>
+                <button class="btn btn-sm" id="ped-cierre-cancelar">Cancelar</button></div>`;
+        document.getElementById('ped-cierre-cancelar').addEventListener('click', () => { cont.innerHTML = ''; });
+        document.getElementById('ped-cierre-guardar').addEventListener('click', async () => {
+            const btn = document.getElementById('ped-cierre-guardar');
+            btn.disabled = true;
+            const r = await SGR.api('/api/pedidos/cierre', { method: 'POST', body: { id: d.id, motivo: document.getElementById('ped-cierre-motivo').value.trim() } });
+            btn.disabled = false;
+            if (r && r.success) {
+                SGR.toast('Orden de compra cerrada.', 'success');
+                await this.abrirDetalle(d.id);
+                this.cargarLista(true);
+            } else {
+                this.mostrarErrores(r);
+            }
+        });
+        cont.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     },
 
     // ========================================================
@@ -534,14 +660,10 @@ const SGR_Pedidos = {
             </div>`;
         }
 
-        const reps = this.est.cat.repartidores || [];
         const bloqueRep = a.requiereRepartidor ? `
             <div class="form-group">
-                <label for="ped-f-rep">Transportista (repartidor) *</label>
-                <select id="ped-f-rep" class="form-control">
-                    <option value="">Seleccione...</option>
-                    ${reps.map(r => `<option value="${this.esc(r.id)}">${this.esc(r.nombre)}</option>`).join('')}
-                </select>
+                <label for="ped-f-rep">Transportista (nombre de quien retira) *</label>
+                <input type="text" id="ped-f-rep" class="form-control" maxlength="150" placeholder="Ej.: Juan Pérez o Transportes Rápido" value="${this.esc(d.transportista || '')}">
             </div>` : '';
 
         const eta = a.requiereEta ? `
@@ -605,7 +727,7 @@ const SGR_Pedidos = {
         const eta = document.getElementById('ped-f-eta');
         if (eta) body.fechaEstimadaEntrega = this.aIso(eta.value);
         const rep = document.getElementById('ped-f-rep');
-        if (rep && rep.value) body.idRepartidor = rep.value;
+        if (rep && rep.value.trim()) body.transportista = rep.value.trim();
 
         if (a.items !== 'NINGUNO') {
             const campo = a.items === 'RECEPCION' ? 'cantidadRecibida' : 'cantidadDespachada';

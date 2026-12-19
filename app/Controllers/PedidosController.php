@@ -128,6 +128,33 @@ class PedidosController extends BaseController
         }, __METHOD__);
     }
 
+    /** POST /api/pedidos/retiros {id (de la orden de compra), ventanaDesde, ventanaHasta, items:[{sku,cantidad}]} */
+    public function crearRetiro(): void
+    {
+        $this->ejecutar(function () {
+            $body = $this->cuerpo();
+            $id = $this->entero($body['id'] ?? null);
+            if ($id === null) {
+                throw new PedidosException("Falta el campo 'id' de la orden de compra.", 422);
+            }
+            $canal = (($body['viaAgente'] ?? false) === true) ? 'AGENTE_IA' : 'WEB';
+            $this->response->success($this->service->crearRetiro($this->contexto(), $id, $body, $canal), 'Retiro programado.', 201);
+        }, __METHOD__);
+    }
+
+    /** POST /api/pedidos/cierre {id, motivo} → cierra la orden de compra aunque quede saldo */
+    public function cerrarOrden(): void
+    {
+        $this->ejecutar(function () {
+            $body = $this->cuerpo();
+            $id = $this->entero($body['id'] ?? null);
+            if ($id === null) {
+                throw new PedidosException("Falta el campo 'id'.", 422);
+            }
+            $this->response->success($this->service->cerrarOrden($this->contexto(), $id, (string) ($body['motivo'] ?? '')), 'Orden de compra cerrada.');
+        }, __METHOD__);
+    }
+
     public function interpretar(): void
     {
         $this->ejecutar(function () {

@@ -11,12 +11,16 @@ El sistema DEBE permitir que una orden de compra (OC) tenga una o varias órdene
 - **WHEN** se intenta programar un retiro cuya cantidad supera el saldo del producto
 - **THEN** el sistema responde 409 y no crea el retiro
 
-#### Scenario: OC sin calendario
-- **WHEN** se valida una OC sin calendario de entregas
-- **THEN** el sistema crea automáticamente un único retiro con todas las cantidades y la ventana de la OC
+#### Scenario: OC sin retiros
+- **WHEN** una OC validada no tiene retiros programados
+- **THEN** opera como una compra simple por la máquina de estados clásica, sin cambios
+
+#### Scenario: Primer retiro
+- **WHEN** el Comprador programa el primer retiro de una OC `APROBADA`
+- **THEN** la OC pasa a `EN_EJECUCION`, deja de reservar el calendario de la obra y el retiro nace `APROBADA` con numeración `<OC>-R1`
 
 ### Requirement: Estados de la orden de compra
-El sistema DEBE llevar la OC por `BORRADOR → PENDIENTE_APROBACION → APROBADA → EN_EJECUCION → CERRADA` (con `RECHAZADA` y `DEVUELTA_EMISOR`), dejando el recorrido de bodega, ruta y recepción a cada retiro, y DEBE cerrar la OC cuando todo lo pactado fue recibido.
+El sistema DEBE llevar la OC por `BORRADOR → PENDIENTE_APROBACION → APROBADA → EN_EJECUCION → CERRADA` (una OC sin retiros conserva el recorrido clásico) (con `RECHAZADA` y `DEVUELTA_EMISOR`), dejando el recorrido de bodega, ruta y recepción a cada retiro, y DEBE cerrar la OC cuando todo lo pactado fue recibido.
 
 #### Scenario: Cierre automático
 - **WHEN** el último retiro con saldo ingresa a bodega y no queda cantidad por recibir

@@ -10,7 +10,7 @@ Un retiro **es** una fila `Tipo = RETIRO` con su propio `NumeroOC` (`OC-2026-000
 **Alternativa descartada:** tablas nuevas `OrdenesRetiro` y `OrdenesRetiroDetalle` y volver a apuntar eventos, alertas y enlaces al retiro. Es más "limpio" pero obliga a reescribir `PedidosService`, `EnlacesService`, el asistente y la interfaz; mucho más riesgo para el mismo resultado.
 
 ## Estados
-- **OC (`COMPRA`):** `BORRADOR → PENDIENTE_APROBACION → APROBADA` (+ `RECHAZADA`, `DEVUELTA_EMISOR`) como hoy; luego `EN_EJECUCION` (hay retiros en curso) y `CERRADA` (todo recibido o cierre con saldo). La OC **no** recorre los estados de bodega, ruta y recepción: eso lo hace cada retiro.
+- **OC (`COMPRA`):** `BORRADOR → PENDIENTE_APROBACION → APROBADA` (+ `RECHAZADA`, `DEVUELTA_EMISOR`) como hoy. Una OC **simple** (sin retiros) sigue su recorrido clásico (`EN_REVISION_ORIGEN` … `INGRESADO_A_BODEGA`) sin cambios. **El primer retiro programado** la pasa a `EN_EJECUCION`; desde ahí ya no recorre los estados de bodega, ruta y recepción (lo hace cada retiro) y termina en `CERRADA` (todo recibido o cierre con saldo).
 - **Retiro (`RETIRO`):** nace en `APROBADA` (la validación ya se hizo en la OC) y recorre la máquina actual hasta `INGRESADO_A_BODEGA`.
 - `EN_EJECUCION` y `CERRADA` son estados nuevos del CHECK de `EstadoActual`; pasan solos (los cambia el sistema, no una persona) y quedan en la línea de tiempo con actor "sistema".
 
@@ -21,14 +21,14 @@ Un retiro **es** una fila `Tipo = RETIRO` con su propio `NumeroOC` (`OC-2026-000
 - Un retiro no puede superar el saldo programable (409). Una recepción parcial o rechazada devuelve la cantidad faltante al saldo.
 
 ## Ventana y obra
-- La **ventana de la OC** pasa a ser el **plazo total de entrega** (desde–hasta) y no reserva la agenda de la obra.
+- La ventana de la OC se conserva solo como **referencia**; una OC `EN_EJECUCION` o `CERRADA` no reserva el calendario de la obra ni genera riesgo o alertas (`ObrasModel::ESTADOS_LIBRES`, `evaluarRiesgo`). No hay regla de contención: cada retiro se valida por separado.
 - Cada **retiro** sí valida horario de recepción de la obra y choques de ventana (`ObrasService::validarVentana` y `validarReserva`), como hoy una OC.
 
 ## Flujo
 1. Ingreso de la OC (Orquestador, pantalla o correo), opcionalmente con **calendario de entregas** (`entregas: [{ventana, items}]`).
 2. Validación (Aprobador) de la OC. Segregación de funciones sin cambios.
-3. Al validarse: si traía calendario, se crean sus retiros; si no, se crea **un retiro único** con todo y la ventana de la OC. La OC pasa a `EN_EJECUCION`.
-4. El Comprador puede **agregar retiros** mientras haya saldo (Orquestador, pantalla o correo).
+3. Al validarse la OC queda `APROBADA`. No se crea ningún retiro automático: el Comprador programa los retiros (el primero mueve la OC a `EN_EJECUCION`). Si no programa ninguno, la OC opera como una compra simple.
+4. El Comprador puede **agregar retiros** mientras haya saldo (pantalla y API hoy; Orquestador y correo, pendientes). El retiro nace `APROBADA` (hereda la validación de la OC).
 5. Cada retiro avanza con sus enlaces y avisos. El proveedor recibe un correo por cada retiro creado, con su enlace.
 6. Al ingresar a bodega el último saldo, la OC pasa a `CERRADA`. El Comprador puede cerrarla antes, indicando el motivo.
 
@@ -38,7 +38,7 @@ Un retiro **es** una fila `Tipo = RETIRO` con su propio `NumeroOC` (`OC-2026-000
 - **dashboard / indicadores / alertas:** el riesgo y los atrasos se calculan por **retiro**; la OC muestra el peor estado de sus retiros.
 
 ## Migración de datos
-Las OC existentes son `COMPRA` con un retiro único creado automáticamente con sus mismas líneas y eventos (los eventos ya existentes quedan en el retiro). Migración idempotente.
+Migración `021_ordenes_retiro.sql` (idempotente): agrega `Tipo`, `IdOrdenCompraPadre`, `MotivoCierre`, restricciones y los estados nuevos. **Sin migración de datos:** las OC existentes quedan como `COMPRA` y siguen operando por la máquina clásica.
 
 ## Riesgos
 - Listados y filtros de Pedidos mezclan hoy OC y entregas; hay que mostrar la OC con sus retiros anidados y filtrar los retiros por defecto.

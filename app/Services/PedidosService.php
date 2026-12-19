@@ -19,7 +19,7 @@ use App\Models\PedidosModel;
 
 class PedidosService
 {
-    public const ESTADOS_FINALES = ['RECHAZADA', 'INGRESADO_A_BODEGA'];
+    public const ESTADOS_FINALES = ['RECHAZADA', 'INGRESADO_A_BODEGA', 'CERRADA'];
     private const TZ = 'America/Santiago';
 
     /** Nombre del rol en sis.Roles → código de actor en la máquina de estados. */
@@ -253,7 +253,7 @@ class PedidosService
         'BORRADOR' => 'Borrador', 'PENDIENTE_APROBACION' => 'Pendiente de aprobación', 'RECHAZADA' => 'Rechazada',
         'DEVUELTA_EMISOR' => 'Devuelta al emisor', 'APROBADA' => 'Aprobada', 'EN_REVISION_ORIGEN' => 'En revisión en origen',
         'REVISION_CON_DIFERENCIAS' => 'Revisión con diferencias', 'EN_PREPARACION' => 'En preparación', 'EMPACADO' => 'Empacado',
-        'LISTO_PARA_RETIRO' => 'Listo para retiro', 'ENTREGADO_A_TRANSPORTISTA' => 'Entregado al transportista',
+        'LISTO_PARA_RETIRO' => 'Listo para retiro', 'EN_EJECUCION' => 'En ejecución', 'CERRADA' => 'Cerrada', 'ENTREGADO_A_TRANSPORTISTA' => 'Entregado al transportista',
         'EN_RUTA' => 'En ruta', 'REPROGRAMADO' => 'Reprogramado', 'INCIDENCIA_RUTA' => 'Incidencia en ruta',
         'ENTREGADO_EN_DESTINO' => 'Entregado en destino', 'EN_INSPECCION_RECEPCION' => 'En inspección de recepción',
         'RECEPCION_CONFORME' => 'Recepción conforme', 'RECEPCION_PARCIAL' => 'Recepción parcial',
@@ -293,7 +293,8 @@ class PedidosService
     {
         $estado = (string) $p['EstadoActual'];
         $vacio  = ['nivel' => 'OK', 'alertas' => []];
-        if ($estado === 'BORRADOR' || in_array($estado, $cfg['estados_finales'], true)) {
+        // La orden de compra con retiros en curso no tiene entrega propia: el riesgo se mide en cada retiro
+        if ($estado === 'BORRADOR' || $estado === 'EN_EJECUCION' || in_array($estado, $cfg['estados_finales'], true)) {
             return $vacio;
         }
 
@@ -400,6 +401,10 @@ class PedidosService
             'riesgo'               => $riesgo['nivel'],
             'alertas'              => $riesgo['alertas'],
             'siguienteActor'       => in_array($p['EstadoActual'], self::ESTADOS_FINALES, true) ? [] : $this->siguientesActores($p['EstadoActual']),
+            'transportista'        => $p['Transportista'] ?? null,
+            'tipo'                 => $p['Tipo'] ?? 'COMPRA',
+            'idOrdenCompraPadre'   => isset($p['IdOrdenCompraPadre']) && $p['IdOrdenCompraPadre'] !== null ? (int) $p['IdOrdenCompraPadre'] : null,
+            'numeroPadre'          => $p['NumeroPadre'] ?? null,
         ];
         if ($ctx !== null) {
             $r['accionesDisponibles'] = count($this->transicionesDisponibles($ctx, $p));
@@ -507,9 +512,24 @@ class PedidosService
             'eventos'             => $eventos,
             'acciones'            => $this->transicionesDisponibles($ctx, $p),
             'repartidorAsignado'  => $p['IdRepartidor'] !== null,
+            'motivoCierre'        => $p['MotivoCierre'] ?? null,
             'puedeEditar'         => in_array($p['EstadoActual'], ['BORRADOR', 'DEVUELTA_EMISOR'], true)
                                      && $this->puedeActuarComo($ctx, 'EMISOR', $p),
         ];
+        // Orden de compra con entregas: sus retiros y el saldo por producto
+        if (($p['Tipo'] ?? 'COMPRA') === 'COMPRA') {
+            $retiros = $this->model->retiros($id);
+            if ($retiros || in_array($p['EstadoActual'], ['APROBADA', 'EN_EJECUCION', 'CERRADA'], true)) {
+                $saldo = array_values($this->saldoDe($id));
+                $abierta = in_array($p['EstadoActual'], ['APROBADA', 'EN_EJECUCION'], true);
+                $emisor = $this->puedeActuarComo($ctx, 'EMISOR', $p);
+                $ahora = self::ahora();
+                $base['retiros'] = array_map(fn($r) => $this->resumenPedido($r, self::evaluarRiesgo($r, $ahora, $this->cfg), $ctx), $retiros);
+                $base['saldo'] = $saldo;
+                $base['puedeProgramarRetiros'] = $abierta && $emisor && array_sum(array_column($saldo, 'saldo')) > 0;
+                $base['puedeCerrar'] = $p['EstadoActual'] === 'EN_EJECUCION' && $emisor;
+            }
+        }
         return $base;
     }
 
@@ -550,6 +570,10 @@ class PedidosService
     {
         $f = fn(?string $iso) => $iso ? self::fechaHablada(new \DateTimeImmutable($iso)) : null;
         $t = 'La orden ' . $d['numeroOC'] . ' de la obra ' . $d['obra']['nombre'] . ' está en "' . self::etiquetaEstado($d['estado']) . '".';
+        if (in_array($d['estado'], ['EN_EJECUCION', 'CERRADA'], true) && ($d['tipo'] ?? 'COMPRA') === 'COMPRA') {
+            // La orden se entrega por retiros: cada uno tiene su ventana y su ETA
+            return $t . ($d['estado'] === 'CERRADA' && !empty($d['motivoCierre']) ? ' Motivo del cierre: ' . $d['motivoCierre'] . '.' : '');
+        }
         if ($d['ventanaDesde'] && $d['ventanaHasta']) {
             $t .= ' La ventana de entrega es desde el ' . $f($d['ventanaDesde']) . ' hasta el ' . $f($d['ventanaHasta']) . '.';
         }
@@ -819,7 +843,7 @@ class PedidosService
         $err = [];
         $datos = [
             'estadoNuevo' => $estadoNuevo, 'rol' => $t['Rol'], 'eta' => null, 'observaciones' => null,
-            'evidencia' => null, 'items' => [], 'idRepartidor' => null, 'extra' => [],
+            'evidencia' => null, 'items' => [], 'idRepartidor' => null, 'transportista' => null, 'extra' => [],
         ];
         $ahora = self::ahora();
 
@@ -865,14 +889,13 @@ class PedidosService
         }
         $datos['evidencia'] = $evidencia ?: null;
 
-        // Asignación del transportista al entregar la carga
+        // Transportista al entregar la carga: basta su nombre (persona o empresa); no necesita ser usuario del sistema
         if ($estadoNuevo === 'ENTREGADO_A_TRANSPORTISTA') {
-            $rep = isset($in['idRepartidor']) && is_string($in['idRepartidor']) ? trim($in['idRepartidor']) : null;
-            $rep = $rep !== null && $rep !== '' ? $rep : ($p['IdRepartidor'] ?? null);
-            if ($rep === null || !preg_match('/^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/i', (string) $rep) || !$this->model->usuarioEsRepartidor((string) $rep)) {
-                $err['idRepartidor'] = 'Seleccione el transportista (usuario con rol Repartidor).';
+            $nombre = self::textoLimpio($in['transportista'] ?? null, 150) ?? (isset($p['Transportista']) ? trim((string) $p['Transportista']) : '');
+            if (mb_strlen($nombre) < 2) {
+                $err['transportista'] = 'Indique el nombre de quien retira (transportista).';
             } else {
-                $datos['idRepartidor'] = (string) $rep;
+                $datos['transportista'] = $nombre;
             }
         }
 
@@ -1030,8 +1053,8 @@ class PedidosService
             if ($d['estadoNuevo'] === 'APROBADA') {
                 $extra['IdAprobador'] = $usuario;
             }
-            if ($d['idRepartidor'] !== null) {
-                $extra['IdRepartidor'] = $d['idRepartidor'];
+            if ($d['transportista'] !== null) {
+                $extra['Transportista'] = $d['transportista'];
             }
             if ($d['estadoNuevo'] === 'INGRESADO_A_BODEGA') {
                 $extra['FechaIngresoBodega'] = date('c');
@@ -1088,6 +1111,9 @@ class PedidosService
             }
         }
         $this->notificarProveedor($p, $r['estadoNuevo'], $r['hayDiferencias']);
+        if (($p['Tipo'] ?? 'COMPRA') === 'RETIRO' && $r['estadoNuevo'] === 'INGRESADO_A_BODEGA' && !empty($p['IdOrdenCompraPadre'])) {
+            $this->cerrarSiCompleta((int) $p['IdOrdenCompraPadre']);
+        }
 
         return [
             'id'                  => $id,
@@ -1098,6 +1124,290 @@ class PedidosService
             'fechaEvento'         => date('c'),
             'siguienteActor'      => $siguientes,
         ];
+    }
+
+    // ========================================================
+    // ÓRDENES DE RETIRO (una orden de compra con varias entregas)
+    // ========================================================
+
+    /**
+     * Saldo por producto de una orden de compra: lo pactado, lo ya programado en retiros, lo recibido
+     * y lo que todavía se puede programar. Un retiro ya ingresado cuenta solo por lo que llegó.
+     * @return array<string, array{sku:string, descripcion:string, pactada:float, programada:float, recibida:float, saldo:float}>
+     */
+    public function saldoDe(int $idPadre): array
+    {
+        $saldo = [];
+        foreach ($this->model->items($idPadre) as $i) {
+            $saldo[$i['SKU']] = ['sku' => $i['SKU'], 'descripcion' => $i['Descripcion'], 'pactada' => (float) $i['CantidadSolicitada'],
+                'programada' => 0.0, 'recibida' => 0.0, 'saldo' => 0.0];
+        }
+        foreach ($this->model->itemsDeRetiros($idPadre) as $r) {
+            if (!isset($saldo[$r['SKU']])) {
+                continue;
+            }
+            $solicitada = (float) $r['CantidadSolicitada'];
+            if ($r['EstadoActual'] === 'INGRESADO_A_BODEGA') {
+                $recibida = $r['CantidadRecibida'] !== null ? (float) $r['CantidadRecibida'] : $solicitada;
+                $saldo[$r['SKU']]['programada'] += $recibida;
+                $saldo[$r['SKU']]['recibida'] += $recibida;
+            } else {
+                $saldo[$r['SKU']]['programada'] += $solicitada;
+            }
+        }
+        foreach ($saldo as &$s) {
+            $s['programada'] = round($s['programada'], 2);
+            $s['recibida'] = round($s['recibida'], 2);
+            $s['saldo'] = max(0.0, round($s['pactada'] - $s['programada'], 2));
+        }
+        unset($s);
+        return $saldo;
+    }
+
+    /**
+     * Programa una orden de retiro (una entrega) de una orden de compra ya validada.
+     * Entrada: ventanaDesde, ventanaHasta, items [{sku, cantidad}], y opcionales responsableRecepcion y observaciones.
+     * @return array{id:int, numeroOC:string, idPadre:int, numeroPadre:string, saldo:array}
+     * @throws PedidosException 403 sin permiso, 404, 409 estado o saldo, 422 datos inválidos
+     */
+    public function crearRetiro(array $ctx, int $idPadre, array $in, string $canal = 'WEB'): array
+    {
+        if (!$this->tieneActor($ctx, 'EMISOR')) {
+            throw new PedidosException('No tiene permiso para programar retiros.', 403);
+        }
+        $canal = in_array($canal, ['WEB', 'ENLACE', 'CORREO', 'AGENTE_IA', 'VOZ'], true) ? $canal : 'WEB';
+
+        $padre = $this->model->pedido($idPadre);
+        if (!$padre || !$this->visible($ctx, $padre)) {
+            throw new PedidosException('Orden de compra no encontrada.', 404);
+        }
+        $this->exigirPadreAbierto($padre);
+
+        // Las líneas del retiro salen de las de la orden: solo se indica el producto y la cantidad
+        $porSku = [];
+        foreach ($this->model->items($idPadre) as $i) {
+            $porSku[mb_strtolower($i['SKU'])] = $i;
+        }
+        $lineas = [];
+        $err = [];
+        foreach ((is_array($in['items'] ?? null) ? $in['items'] : []) as $n => $it) {
+            $sku = is_array($it) ? mb_strtolower((string) self::textoLimpio($it['sku'] ?? null, 50)) : '';
+            if ($sku === '' || !isset($porSku[$sku])) {
+                $err['items.' . ($n + 1)] = 'Línea ' . ($n + 1) . ': el producto no pertenece a la orden de compra.';
+                continue;
+            }
+            $lineas[] = ['sku' => $porSku[$sku]['SKU'], 'descripcion' => $porSku[$sku]['Descripcion'], 'cantidad' => $it['cantidad'] ?? null];
+        }
+        if ($err) {
+            throw new PedidosException('Hay productos que no están en la orden de compra.', 422, $err);
+        }
+
+        $d = $this->validarDatosOc([
+            'idObra' => $padre['IdObra'], 'idProveedor' => $padre['IdProveedor'],
+            'ventanaDesde' => $in['ventanaDesde'] ?? null, 'ventanaHasta' => $in['ventanaHasta'] ?? null,
+            'plazoPagoDias' => $padre['PlazoPagoDias'],
+            'responsableRecepcion' => $in['responsableRecepcion'] ?? $padre['ResponsableRecepcion'],
+            'observaciones' => $in['observaciones'] ?? null, 'items' => $lineas,
+        ]);
+        $d['idEmisor'] = $ctx['idUsuario'];
+
+        $r = $this->model->db()->transaction(function () use ($ctx, $idPadre, $d, $canal) {
+            $padre = $this->model->pedido($idPadre, true);
+            $this->exigirPadreAbierto($padre);
+
+            $saldo = $this->saldoDe($idPadre);
+            $err = [];
+            foreach ($d['items'] as $it) {
+                $libre = $saldo[$it['sku']]['saldo'] ?? 0.0;
+                if ($it['cantidad'] > $libre + 0.0001) {
+                    $err['items.' . $it['sku']] = "{$it['sku']}: pide {$it['cantidad']} y solo quedan {$libre} por programar (pactadas " . ($saldo[$it['sku']]['pactada'] ?? 0) . ').';
+                }
+            }
+            if ($err) {
+                throw new PedidosException('El retiro supera lo pactado en la orden de compra. ' . implode(' ', $err), 409, $err);
+            }
+
+            (new ObrasService())->exigirLibre($d['idObra'], $d['ventanaDesde'], $d['ventanaHasta']);
+            $etiqueta = $ctx['idUsuario'];
+            $n = $this->model->siguienteNumeroRetiro($idPadre);
+            $numero = $padre['NumeroOC'] . '-R' . $n;
+            while ($this->model->numeroEnUso($numero)) {
+                $numero = $padre['NumeroOC'] . '-R' . (++$n);
+            }
+
+            $id = $this->model->crear($d + [
+                'numeroOC' => $numero, 'estado' => 'APROBADA', 'tipo' => 'RETIRO', 'idPadre' => $idPadre,
+                'idAprobador' => $padre['IdAprobador'],
+            ], $etiqueta);
+            $this->model->reemplazarItems($id, $d['items'], $etiqueta);
+            $this->model->insertarEvento([
+                'idOrdenCompra' => $id, 'estadoAnterior' => null, 'estadoNuevo' => 'APROBADA',
+                'rolActor' => 'EMISOR', 'idUsuarioActor' => $ctx['idUsuario'], 'canal' => $canal, 'eta' => null,
+                'observaciones' => "Retiro programado de la orden {$padre['NumeroOC']}.", 'evidenciaJson' => null,
+                'itemsJson' => json_encode($d['items'], JSON_UNESCAPED_UNICODE),
+            ], $etiqueta);
+
+            if ($padre['EstadoActual'] === 'APROBADA') {
+                $this->model->aplicarEstado($idPadre, 'EN_EJECUCION');
+                $this->model->insertarEvento([
+                    'idOrdenCompra' => $idPadre, 'estadoAnterior' => 'APROBADA', 'estadoNuevo' => 'EN_EJECUCION',
+                    'rolActor' => 'EMISOR', 'idUsuarioActor' => $ctx['idUsuario'], 'canal' => $canal, 'eta' => null,
+                    'observaciones' => "Se programó el primer retiro ({$numero}).", 'evidenciaJson' => null, 'itemsJson' => null,
+                ], $etiqueta);
+            }
+            return ['id' => $id, 'numeroOC' => $numero, 'padre' => $padre];
+        });
+
+        Audit::log('RETIRO_CREADO', 'OrdenCompra', (string) $r['id'], [
+            'numeroOC' => $r['numeroOC'], 'ordenCompra' => $r['padre']['NumeroOC'], 'lineas' => count($d['items']),
+        ], null, $ctx['idUsuario']);
+
+        try {
+            $retiro = $this->model->pedido($r['id']);
+            if ($retiro) {
+                $this->avisarRetiroAlProveedor($retiro, $r['padre'], $d['items']);
+            }
+        } catch (\Throwable $e) {
+            Logger::exception($e, ['origen' => __METHOD__]);
+        }
+
+        return ['id' => $r['id'], 'numeroOC' => $r['numeroOC'], 'idPadre' => $idPadre, 'numeroPadre' => $r['padre']['NumeroOC'],
+            'saldo' => array_values($this->saldoDe($idPadre))];
+    }
+
+    /** Una orden de compra solo admite retiros mientras está aprobada o en ejecución. */
+    private function exigirPadreAbierto(?array $padre): void
+    {
+        if (!$padre) {
+            throw new PedidosException('Orden de compra no encontrada.', 404);
+        }
+        if (($padre['Tipo'] ?? 'COMPRA') !== 'COMPRA') {
+            throw new PedidosException('Un retiro no admite otros retiros: programe el retiro sobre la orden de compra.', 409);
+        }
+        if (!in_array($padre['EstadoActual'], ['APROBADA', 'EN_EJECUCION'], true)) {
+            throw new PedidosException(
+                'La orden ' . $padre['NumeroOC'] . ' está en «' . self::etiquetaEstado($padre['EstadoActual'])
+                . '»: solo se pueden programar retiros cuando está aprobada o en ejecución.', 409
+            );
+        }
+    }
+
+    /**
+     * Cierra la orden de compra a mano, aunque quede saldo sin recibir (queda el motivo y el saldo en la línea de tiempo).
+     * @throws PedidosException
+     */
+    public function cerrarOrden(array $ctx, int $idPadre, string $motivo, string $canal = 'WEB'): array
+    {
+        if (!$this->tieneActor($ctx, 'EMISOR')) {
+            throw new PedidosException('No tiene permiso para cerrar órdenes de compra.', 403);
+        }
+        $canal = in_array($canal, ['WEB', 'ENLACE', 'CORREO', 'AGENTE_IA', 'VOZ'], true) ? $canal : 'WEB';
+        $motivo = self::textoLimpio($motivo, 500) ?? '';
+        if (mb_strlen($motivo) < 5) {
+            throw new PedidosException('Indique el motivo del cierre (mínimo 5 caracteres).', 422, ['motivo' => 'Obligatorio.']);
+        }
+        $pendiente = [];
+        $numero = '';
+        $this->model->db()->transaction(function () use ($ctx, $idPadre, $motivo, $canal, &$pendiente, &$numero) {
+            $padre = $this->model->pedido($idPadre, true);
+            if (!$padre || !$this->visible($ctx, $padre)) {
+                throw new PedidosException('Orden de compra no encontrada.', 404);
+            }
+            if (($padre['Tipo'] ?? 'COMPRA') !== 'COMPRA' || $padre['EstadoActual'] !== 'EN_EJECUCION') {
+                throw new PedidosException('Solo se puede cerrar una orden de compra que está en ejecución.', 409);
+            }
+            foreach ($this->model->retiros($idPadre) as $ret) {
+                if ($ret['EstadoActual'] !== 'INGRESADO_A_BODEGA') {
+                    throw new PedidosException('Hay retiros en curso (' . $ret['NumeroOC'] . ' está en «' . self::etiquetaEstado($ret['EstadoActual'])
+                        . '»). Termínelos antes de cerrar la orden.', 409);
+                }
+            }
+            $numero = $padre['NumeroOC'];
+            foreach ($this->saldoDe($idPadre) as $s) {
+                $falta = round($s['pactada'] - $s['recibida'], 2);
+                if ($falta > 0) {
+                    $pendiente[] = ['sku' => $s['sku'], 'faltan' => $falta];
+                }
+            }
+            $this->model->aplicarEstado($idPadre, 'CERRADA', ['MotivoCierre' => $motivo]);
+            $this->model->insertarEvento([
+                'idOrdenCompra' => $idPadre, 'estadoAnterior' => 'EN_EJECUCION', 'estadoNuevo' => 'CERRADA',
+                'rolActor' => 'EMISOR', 'idUsuarioActor' => $ctx['idUsuario'], 'canal' => $canal, 'eta' => null,
+                'observaciones' => 'Cierre manual: ' . $motivo . ($pendiente ? ' Saldo sin recibir: ' . implode(', ', array_map(fn($x) => "{$x['sku']} ({$x['faltan']})", $pendiente)) . '.' : ''),
+                'evidenciaJson' => null, 'itemsJson' => json_encode($pendiente, JSON_UNESCAPED_UNICODE),
+            ], (string) $ctx['idUsuario']);
+        });
+        Audit::log('ORDEN_CERRADA', 'OrdenCompra', (string) $idPadre, ['numeroOC' => $numero, 'motivo' => $motivo, 'saldoPendiente' => $pendiente], null, $ctx['idUsuario']);
+        return ['id' => $idPadre, 'numeroOC' => $numero, 'estadoActual' => 'CERRADA', 'saldoPendiente' => $pendiente];
+    }
+
+    /** Cuando el último retiro ingresa a bodega y todo lo pactado llegó, la orden de compra se cierra sola. */
+    private function cerrarSiCompleta(int $idPadre): void
+    {
+        try {
+            $this->model->db()->transaction(function () use ($idPadre) {
+                $padre = $this->model->pedido($idPadre, true);
+                if (!$padre || $padre['EstadoActual'] !== 'EN_EJECUCION') {
+                    return;
+                }
+                foreach ($this->model->retiros($idPadre) as $ret) {
+                    if ($ret['EstadoActual'] !== 'INGRESADO_A_BODEGA') {
+                        return;
+                    }
+                }
+                foreach ($this->saldoDe($idPadre) as $s) {
+                    if ($s['recibida'] + 0.0001 < $s['pactada']) {
+                        return;
+                    }
+                }
+                $this->model->aplicarEstado($idPadre, 'CERRADA', ['FechaIngresoBodega' => date('c')]);
+                $this->model->insertarEvento([
+                    'idOrdenCompra' => $idPadre, 'estadoAnterior' => 'EN_EJECUCION', 'estadoNuevo' => 'CERRADA',
+                    'rolActor' => 'SISTEMA', 'idUsuarioActor' => null, 'canal' => 'SISTEMA', 'eta' => null,
+                    'observaciones' => 'Se recibió todo lo pactado en la orden de compra.', 'evidenciaJson' => null, 'itemsJson' => null,
+                ], 'sistema');
+                Audit::log('ORDEN_CERRADA', 'OrdenCompra', (string) $idPadre, ['numeroOC' => $padre['NumeroOC'], 'motivo' => 'todo recibido'], 'sistema');
+            });
+        } catch (\Throwable $e) {
+            Logger::exception($e, ['origen' => __METHOD__]);
+        }
+    }
+
+    /** Aviso al proveedor de un retiro nuevo: chat (si tiene cuenta) y correo con la ventana, las cantidades y su enlace. */
+    private function avisarRetiroAlProveedor(array $retiro, array $padre, array $items): void
+    {
+        $desde = self::dt($retiro['VentanaDesde'] ?? null);
+        $hasta = self::dt($retiro['VentanaHasta'] ?? null);
+        $ventana = $desde && $hasta ? 'entre el ' . self::fechaCorta($desde) . ' y el ' . self::fechaCorta($hasta) : null;
+        $lineas = implode("\n", array_map(fn($i) => '- ' . rtrim(rtrim(number_format((float) $i['cantidad'], 2, '.', ''), '0'), '.') . ' × ' . $i['descripcion'] . ' (' . $i['sku'] . ')', $items));
+        $url = null;
+        try {
+            if (!empty($retiro['ProveedorIdUsuario'])) {
+                $url = (new EnlacesService($this))->emitirParaSistema($retiro, (string) $retiro['ProveedorIdUsuario']);
+            }
+        } catch (\Throwable $e) {
+            Logger::warning('No se pudo emitir el enlace del retiro', ['retiro' => $retiro['NumeroOC'], 'error' => $e->getMessage()]);
+        }
+        $cuerpo = "Se programó el retiro {$retiro['NumeroOC']} de la orden de compra {$padre['NumeroOC']}.\n"
+            . 'Obra: ' . $retiro['ObraNombre'] . "\n" . ($ventana ? "Ventana de entrega: {$ventana}\n" : '')
+            . "Productos de este retiro:\n{$lineas}\n";
+        $enlace = $url !== null
+            ? "\nActualice el estado desde su celular, sin contraseña (el enlace vale " . (int) $this->cfg['enlace_horas'] . " h):\n{$url}\n"
+            : "\nActualice el estado ingresando a ObraSync, en la pantalla Pedidos. Si aún no tiene acceso, solicítelo a quien le envió la orden.\n";
+        $ms = new MensajeriaService();
+        try {
+            if (!empty($retiro['ProveedorIdUsuario'])) {
+                $ms->enviar((int) $retiro['IdProveedor'], 'WEB', $cuerpo . ($url !== null ? "Responder desde el celular, sin contraseña: {$url}" : ''), null, null, 'AGENTE', null, 'SISTEMA');
+            }
+        } catch (\Throwable $e) {
+            Logger::warning('No se pudo avisar el retiro por el chat', ['retiro' => $retiro['NumeroOC'], 'error' => $e->getMessage()]);
+        }
+        try {
+            $ms->enviar((int) $retiro['IdProveedor'], 'EMAIL', "Hola,\n\n" . $cuerpo . "\nQué debe hacer:\n1. Revisar el stock y confirmar la preparación de este retiro.\n2. Ir actualizando su estado (en revisión, en preparación, empacado, listo para retiro)." . "\n" . $enlace . "\nGracias.",
+                "Retiro {$retiro['NumeroOC']} programado: actualice su estado", null, 'AGENTE', null, 'SISTEMA');
+        } catch (\Throwable $e) {
+            Logger::warning('No se pudo enviar el correo del retiro', ['retiro' => $retiro['NumeroOC'], 'error' => $e->getMessage()]);
+        }
     }
 
     // ========================================================
@@ -1313,8 +1623,8 @@ class PedidosService
         $ahora = self::ahora();
         $lineas = [];
         foreach ($filas as $p) {
-            if (in_array($p['EstadoActual'], self::ESTADOS_FINALES, true) || $p['EstadoActual'] === 'BORRADOR') {
-                continue;
+            if (in_array($p['EstadoActual'], self::ESTADOS_FINALES, true) || in_array($p['EstadoActual'], ['BORRADOR', 'EN_EJECUCION'], true)) {
+                continue;   // la orden de compra en ejecución se informa por sus retiros
             }
             $r = self::evaluarRiesgo($p, $ahora, $this->cfg);
             $hasta = self::dt($p['VentanaHasta']);
