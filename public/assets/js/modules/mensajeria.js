@@ -418,13 +418,19 @@ const SGR_Mensajeria = {
             <div class="msj-mensajes" id="msj-mensajes">${mensajes}</div>
             ${this.can('POST') ? `
             <div class="msj-responder">
-                <textarea id="msj-resp" class="form-control" rows="3" maxlength="10000" placeholder="${c.canal === 'WEB' && c.atencion !== 'PERSONA' ? 'Al responder tomas la conversación y el agente deja de contestar.' : 'Escribe tu respuesta...'}"></textarea>
+                <textarea id="msj-resp" class="form-control" rows="3" maxlength="10000" placeholder="${c.canal === 'WEB' && c.atencion !== 'PERSONA' ? 'Al responder tomas la conversación y el agente deja de contestar.' : 'Escribe tu respuesta (Enter para enviar, Shift+Enter para salto de línea)'}"></textarea>
                 <button class="btn btn-primary" id="msj-resp-enviar">Enviar</button>
             </div>` : ''}`;
 
         const caja = document.getElementById('msj-mensajes');
         if (caja && irAlFinal) caja.scrollTop = caja.scrollHeight;
         document.getElementById('msj-resp-enviar')?.addEventListener('click', () => this.responder());
+        document.getElementById('msj-resp')?.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+                e.preventDefault();
+                this.responder();
+            }
+        });
     },
 
     /** Chat web: quién atiende y botón para tomar la conversación o devolverla al agente. */
