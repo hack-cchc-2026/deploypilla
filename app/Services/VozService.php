@@ -164,9 +164,14 @@ class VozService
         $lista = array_map('trim', explode(',', $this->modeloStt));
         $modelos = array_values(array_unique(array_filter([...$lista, $this->modelo])));
         $ultimo = null;
+        $vacio = false;
         foreach ($modelos as $m) {
             try {
-                return $this->transcribirCon($m, $wavBase64, $contexto);
+                $t = $this->transcribirCon($m, $wavBase64, $contexto);
+                if ($t !== '') {
+                    return $t;
+                }
+                $vacio = true;   // nada entendible (o el modelo se disculpó): se prueba con el siguiente
             } catch (MensajeriaException $e) {
                 if ($e->codigoHttp() === 422) {
                     throw $e;   // el audio es inválido: otro modelo no lo arregla
@@ -174,7 +179,32 @@ class VozService
                 $ultimo = $e;
             }
         }
+        if ($vacio) {
+            return '';   // la página avisa "no alcancé a escucharlo"; nunca se envía una disculpa como si la dijera la persona
+        }
         throw $ultimo ?? new MensajeriaException('El servicio de voz no está configurado.', 503);
+    }
+
+    /**
+     * Un modelo conversacional, ante un audio con ruido, a veces "contesta" ("Lo siento, no puedo entender el audio")
+     * en vez de devolver vacío. Eso NO es lo que dijo la persona y no debe enviarse como su mensaje.
+     */
+    private static function esDisculpa(string $t): bool
+    {
+        $t = mb_strtolower(trim($t));
+        if ($t === '' || mb_strlen($t) > 260) {
+            return false;
+        }
+        $sobreAudio = '/audio|escuch|entend|transcrib|grabaci|o[ií]r|distingu|ruido|inaudible|ininteligible|\\bvoz\\b|habla/u';
+        // Disculpas ("Lo siento, no puedo entender el audio"): solo si hablan del audio, para no descartar un "Perdón, necesito 50 sacos"
+        if (preg_match('/^[\\s\\[\\(*_]*(lo siento|disculp|perd[oó]n|lamentablemente|lamento|no puedo|no pude|no logro|no consigo|no es posible|no entiendo|no escucho|no oigo|no detecto)/u', $t)) {
+            return (bool) preg_match($sobreAudio, $t);
+        }
+        // Descripciones del audio en vez de su contenido
+        return (bool) preg_match(
+            '/^[\\s\\[\\(*_]*(no se (entiende|escucha|oye|distingue|percibe)|no hay (audio|voz|habla)|el audio (no|est[aá]|es|parece|tiene|contiene|solo)|audio (inaudible|ininteligible|vac[ií]o)|inaudible|ininteligible|sin (audio|voz)|silencio|ruido de fondo)/u',
+            $t
+        );
     }
 
     /** Quita encabezados que algunos modelos agregan ("Aquí tienes la transcripción:") y las comillas que envuelven el texto. */
@@ -226,6 +256,9 @@ class VozService
         }
         $j = json_decode((string) $r, true);
         $t = self::limpiarTranscripcion((string) ($j['choices'][0]['message']['content'] ?? ''));
+        if (self::esDisculpa($t)) {
+            return '';
+        }
         return mb_substr($t, 0, 1500);
     }
 
