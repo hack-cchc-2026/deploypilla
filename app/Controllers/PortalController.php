@@ -34,6 +34,7 @@ class PortalController extends BaseController
                 'contacto'     => $r['contacto'],
                 'atencion'     => $r['atencion'],
                 'agenteActivo' => $r['agenteActivo'],
+                'escribiendo'  => (bool) $r['escribiendo'],
                 'mensajes'     => array_map(fn(array $m) => [
                     'id'        => (int) $m['IdMensaje'],
                     'propio'    => $m['Direccion'] === 'ENTRANTE',

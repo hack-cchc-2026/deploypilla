@@ -2601,6 +2601,12 @@ button[disabled] {
 .msj-msg-meta { font-size: 0.72rem; color: var(--gray-500); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .msj-msg-cuerpo { padding: 9px 12px; border-radius: 10px; white-space: pre-wrap; word-break: break-word; font-size: 0.9rem; line-height: 1.45; }
 .msj-msg.saliente .msj-msg-cuerpo { background: var(--primary); color: white; border-bottom-right-radius: 3px; }
+.msj-escribiendo { display: inline-flex; gap: 4px; align-items: center; padding: 12px 14px !important; }
+.msj-escribiendo span { width: 7px; height: 7px; border-radius: 50%; background: var(--gray-400, #9ca3af); animation: msj-punto 1.2s infinite ease-in-out; }
+.msj-escribiendo span:nth-child(2) { animation-delay: 0.2s; }
+.msj-escribiendo span:nth-child(3) { animation-delay: 0.4s; }
+@keyframes msj-punto { 0%, 60%, 100% { transform: translateY(0); opacity: 0.4; } 30% { transform: translateY(-4px); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .msj-escribiendo span { animation: none; opacity: 0.7; } }
 .msj-msg.entrante .msj-msg-cuerpo { background: white; border: 1px solid var(--gray-200); color: var(--gray-800); border-bottom-left-radius: 3px; }
 .msj-error { color: var(--danger); font-size: 0.72rem; }
 .msj-responder { display: flex; gap: 10px; align-items: flex-end; padding: 12px 16px; border-top: 1px solid var(--gray-200); }

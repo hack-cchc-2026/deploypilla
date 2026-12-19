@@ -398,6 +398,8 @@ class MensajeriaService
             'contacto'    => ['nombre' => $ctx['contacto']['Nombre'], 'organizacion' => $ctx['contacto']['Organizacion']],
             'atencion'    => $ctx['atencion'],
             'agenteActivo' => (bool) $this->cfg['agente']['habilitado'],
+            'escribiendo' => $ctx['idConversacion'] && $this->cfg['agente']['habilitado']
+                             ? $this->model->agenteEscribiendo($ctx['idConversacion']) : false,
             'mensajes'    => $mensajes,
         ];
     }

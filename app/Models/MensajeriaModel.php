@@ -473,6 +473,18 @@ class MensajeriaModel
         );
     }
 
+    /** ¿El agente tiene mensajes por responder en esta conversación? (indicador "escribiendo") */
+    public function agenteEscribiendo(int $idConversacion): bool
+    {
+        $fila = $this->db->fetchOne(
+            "SELECT TOP 1 1 AS ok FROM prc.Mensajes m
+             JOIN prc.Conversaciones c ON c.IdConversacion = m.IdConversacion
+             WHERE m.IdConversacion = :c AND m.AgentePendiente = 1 AND m.Activo = 1 AND c.Atencion = 'AGENTE'",
+            [':c' => $idConversacion]
+        );
+        return (bool) $fila;
+    }
+
     /** Conversaciones web con mensajes que el agente aún debe responder (la más antigua primero). */
     public function conversacionesConPendienteAgente(int $limite = 5): array
     {
