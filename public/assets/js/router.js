@@ -16,6 +16,7 @@ const SGR_Router = {
         '/admin/roles': () => SGR_Roles.init(),
         '/dashboard': () => SGR_Router.loadDashboard(),
         '/auditoria': () => SGR_Auditoria.init(),
+        '/mensajeria': () => SGR_Mensajeria.init(),
     },
 
     // Mapeo de rutas a archivos JS (carga perezosa)
@@ -24,6 +25,7 @@ const SGR_Router = {
         '/admin/usuarios': '/assets/js/modules/usuarios.js',
         '/admin/roles': '/assets/js/modules/roles.js',
         '/auditoria': '/assets/js/modules/auditoria.js',
+        '/mensajeria': '/assets/js/modules/mensajeria.js',
     },
 
     /**

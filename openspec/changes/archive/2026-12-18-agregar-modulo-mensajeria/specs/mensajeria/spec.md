@@ -1,0 +1,92 @@
+# Spec: Mensajería (correo y Telegram)
+
+**Slug:** `mensajeria` · **Ruta:** `/mensajeria` (`/api/mensajeria/*`) · **Schema:** `prc`
+
+## Propósito
+Enviar y recibir mensajes por correo y Telegram con contactos registrados, guardándolos en conversaciones con estado y auditoría. Es la base para que un agente converse más adelante.
+
+## ADDED Requirements
+
+### Requirement: Contactos registrados
+El sistema DEBE permitir crear, editar y dar de baja lógica contactos con nombre, organización opcional, correo opcional y chat de Telegram opcional, y DEBE enviar y aceptar mensajes solo de contactos activos.
+
+#### Scenario: Envío a un contacto inexistente
+- **DADO** un usuario con permiso POST sobre `/mensajeria`
+- **CUANDO** intenta enviar un mensaje a un contacto que no existe o está dado de baja
+- **ENTONCES** el sistema responde con error de validación y no encola el mensaje
+
+#### Scenario: Correo duplicado
+- **DADO** un contacto activo con el correo `a@b.cl`
+- **CUANDO** se crea otro contacto activo con el mismo correo
+- **ENTONCES** el sistema rechaza la operación
+
+### Requirement: Vinculación de Telegram
+El sistema DEBE permitir generar un código de vínculo por contacto y, cuando el contacto escribe `/start <codigo>` al bot, DEBE guardar su `chat_id` e invalidar el código.
+
+#### Scenario: Vínculo exitoso
+- **DADO** un contacto con código de vínculo vigente
+- **CUANDO** el contacto envía `/start <codigo>` al bot
+- **ENTONCES** el sistema guarda su `chat_id`, invalida el código y registra la acción en auditoría
+
+#### Scenario: Código inválido
+- **DADO** un código inexistente o ya usado
+- **CUANDO** alguien lo envía al bot
+- **ENTONCES** el sistema no vincula a nadie ni revela información
+
+### Requirement: Envío por cola
+El sistema DEBE guardar todo mensaje saliente con estado `EN_COLA` y enviarlo mediante un proceso en segundo plano, actualizando su estado a `ENVIADO` o `FALLIDO` y reintentando hasta el máximo configurado.
+
+#### Scenario: Envío correcto
+- **DADO** un mensaje `EN_COLA` y el canal configurado
+- **CUANDO** el proceso en segundo plano lo procesa
+- **ENTONCES** el mensaje pasa a `ENVIADO` con su identificador externo
+
+#### Scenario: Fallo del proveedor
+- **DADO** un mensaje `EN_COLA` y un error del proveedor
+- **CUANDO** se agotan los reintentos
+- **ENTONCES** el mensaje queda `FALLIDO` con un motivo sin datos sensibles
+
+### Requirement: Recepción de respuestas
+El sistema DEBE recibir mensajes por correo (IMAP) y por Telegram (*long polling*), guardarlos como `ENTRANTE` con estado `RECIBIDO` en la conversación del contacto, sin duplicarlos y sin reprocesar los ya leídos.
+
+#### Scenario: Respuesta a un correo enviado
+- **DADO** un correo enviado a un contacto registrado
+- **CUANDO** el contacto responde
+- **ENTONCES** la respuesta se guarda en la misma conversación, asociada por `In-Reply-To` o `References`
+
+#### Scenario: Remitente desconocido
+- **DADO** un mensaje entrante de una dirección o chat no registrado
+- **CUANDO** el proceso lo recibe
+- **ENTONCES** el sistema lo descarta, lo registra en el log y no crea contactos
+
+### Requirement: Conversaciones unificadas
+El sistema DEBE agrupar los mensajes de ambos canales en conversaciones por contacto y canal, ordenadas por el último mensaje, y DEBE ofrecer una operación de servicio para leer un hilo y otra para enviar, reutilizables por un agente.
+
+#### Scenario: Ver un hilo
+- **DADO** una conversación con mensajes entrantes y salientes
+- **CUANDO** un usuario con permiso GET abre la conversación
+- **ENTONCES** ve los mensajes en orden cronológico con su dirección, canal y estado
+
+### Requirement: Canales configurados por entorno
+El sistema DEBE leer las credenciales de correo y Telegram solo desde `.env`, DEBE deshabilitar un canal si falta su configuración y NO DEBE enviar tokens ni contraseñas al navegador ni escribirlos en logs o auditoría.
+
+#### Scenario: Canal sin configurar
+- **DADO** que falta `TELEGRAM_BOT_TOKEN`
+- **CUANDO** un usuario abre el módulo
+- **ENTONCES** el canal Telegram aparece deshabilitado y no se aceptan envíos por él
+
+### Requirement: Control de acceso
+El sistema DEBE proteger todas las rutas del módulo con el pipeline `Auth → Module → RBAC` y verificar el permiso en el backend para cada método HTTP.
+
+#### Scenario: Usuario sin permiso
+- **DADO** un usuario sin permiso POST sobre `/mensajeria`
+- **CUANDO** intenta enviar un mensaje
+- **ENTONCES** el sistema responde 403
+
+### Requirement: Auditoría
+El sistema DEBE registrar con `Audit::log` la creación, edición y baja de contactos, la generación y el uso de códigos de vínculo, y el encolado, envío y fallo de mensajes.
+
+#### Scenario: Mensaje encolado
+- **DADO** un usuario con permiso que envía un mensaje
+- **CUANDO** el sistema lo encola
+- **ENTONCES** queda una entrada de auditoría con el usuario, el contacto y el canal, sin el cuerpo completo del mensaje

@@ -264,6 +264,11 @@ class Database
             'sis.RolesPermisos'     => 'IdRolPermiso',
             'sis.BloquesModulos'    => 'IdBloque',
             'sis.Auditoria'                 => 'IdAuditoria',
+            // Módulo mensajeria (schema prc)
+            'prc.Contactos'                 => 'IdContacto',
+            'prc.Conversaciones'            => 'IdConversacion',
+            'prc.Mensajes'                  => 'IdMensaje',
+            'prc.EstadoSincronizacion'      => 'IdEstadoSincronizacion',
         ];
 
         return $pkMap[$table] ?? 'id';

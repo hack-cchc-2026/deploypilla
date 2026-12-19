@@ -118,6 +118,18 @@ class Router
         $this->addRoute('POST', '/api/admin/roles/usuarios', 'App\\Controllers\\RolesController', 'assignUser');
         $this->addRoute('DELETE', '/api/admin/roles/usuarios', 'App\\Controllers\\RolesController', 'removeUser');
 
+        // Mensajería (correo y Telegram). Las subrutas heredan el permiso del módulo /mensajeria
+        // por prefijo (RBACMiddleware); ninguna es pública ni auth-only.
+        $this->addRoute('GET', '/api/mensajeria/estado', 'App\\Controllers\\MensajeriaController', 'estado');
+        $this->addRoute('GET', '/api/mensajeria/contactos', 'App\\Controllers\\MensajeriaController', 'contactos');
+        $this->addRoute('POST', '/api/mensajeria/contactos', 'App\\Controllers\\MensajeriaController', 'crearContacto');
+        $this->addRoute('PUT', '/api/mensajeria/contactos', 'App\\Controllers\\MensajeriaController', 'actualizarContacto');
+        $this->addRoute('DELETE', '/api/mensajeria/contactos', 'App\\Controllers\\MensajeriaController', 'bajaContacto');
+        $this->addRoute('POST', '/api/mensajeria/contactos/vinculo-telegram', 'App\\Controllers\\MensajeriaController', 'vinculoTelegram');
+        $this->addRoute('GET', '/api/mensajeria/conversaciones', 'App\\Controllers\\MensajeriaController', 'conversaciones');
+        $this->addRoute('GET', '/api/mensajeria/mensajes', 'App\\Controllers\\MensajeriaController', 'mensajes');
+        $this->addRoute('POST', '/api/mensajeria/mensajes', 'App\\Controllers\\MensajeriaController', 'enviar');
+
         // Dashboard
         $this->addRoute('GET', '/api/dashboard', 'App\\Controllers\\DashboardController', 'index');
 

@@ -1,0 +1,331 @@
+<?php
+/**
+ * ObraSync - Controlador del módulo Mensajería (correo y Telegram)
+ *
+ * Endpoints (todos protegidos por Auth → Module → RBAC sobre `/mensajeria`):
+ * - GET    /api/mensajeria/estado                    → Canales habilitados y último ciclo
+ * - GET    /api/mensajeria/contactos                 → Listar contactos
+ * - POST   /api/mensajeria/contactos                 → Crear contacto
+ * - PUT    /api/mensajeria/contactos                 → Editar contacto
+ * - DELETE /api/mensajeria/contactos                 → Baja lógica de contacto
+ * - POST   /api/mensajeria/contactos/vinculo-telegram → Generar código de vínculo
+ * - GET    /api/mensajeria/conversaciones            → Bandeja (filtros canal/estado)
+ * - GET    /api/mensajeria/mensajes?conversacion=ID  → Hilo de una conversación
+ * - POST   /api/mensajeria/mensajes                  → Encolar un mensaje saliente
+ */
+
+namespace App\Controllers;
+
+use App\Core\Audit;
+use App\Core\Logger;
+use App\Models\MensajeriaModel;
+use App\Services\MensajeriaException;
+use App\Services\MensajeriaService;
+
+class MensajeriaController extends BaseController
+{
+    private MensajeriaModel $model;
+    private MensajeriaService $service;
+
+    public function __construct(\App\Core\Request $request, \App\Core\Response $response)
+    {
+        parent::__construct($request, $response);
+        $this->model   = new MensajeriaModel();
+        $this->service = new MensajeriaService($this->model);
+    }
+
+    // ========================================================
+    // ESTADO
+    // ========================================================
+
+    public function estado(): void
+    {
+        $canales = $this->service->canalesHabilitados();
+        $sync = [];
+        foreach (['EMAIL', 'TELEGRAM'] as $canal) {
+            $e = $this->model->estadoSync($canal);
+            $sync[$canal] = [
+                'ultimoCiclo' => $e['UltimoCicloEn'] ?? null,
+                'error'       => $e['UltimoError'] ?? null,
+            ];
+        }
+        $this->response->success(['canales' => $canales, 'sincronizacion' => $sync]);
+    }
+
+    // ========================================================
+    // CONTACTOS
+    // ========================================================
+
+    public function contactos(): void
+    {
+        $filas = array_map(fn(array $c) => [
+            'id'             => (int) $c['IdContacto'],
+            'nombre'         => $c['Nombre'],
+            'organizacion'   => $c['Organizacion'],
+            'email'          => $c['Email'],
+            'telegram'       => $c['TelegramChatId'] !== null,
+            'codigoVigente'  => (bool) $c['CodigoVigente'],
+        ], $this->model->listarContactos());
+
+        $this->response->success(['contactos' => $filas]);
+    }
+
+    public function crearContacto(): void
+    {
+        $d = $this->validarContacto();
+        if ($d === null) return;
+
+        if ($d['email'] !== null && $this->model->emailEnUso($d['email'])) {
+            $this->response->error('Ya existe un contacto con ese correo.', 409);
+            return;
+        }
+
+        try {
+            $id = $this->model->crearContacto($d, $this->etiquetaUsuario());
+            Audit::log('CONTACTO_CREADO', 'Contacto', (string) $id, ['nombre' => $d['nombre']]);
+            $this->response->success(['id' => $id], 'Contacto creado correctamente.', 201);
+        } catch (\Throwable $e) {
+            Logger::exception($e, ['origen' => __METHOD__]);
+            $this->response->internalError('Error al crear el contacto.');
+        }
+    }
+
+    public function actualizarContacto(): void
+    {
+        $id = $this->idEntero($this->request->getBody('id'));
+        if ($id === null) {
+            $this->response->error('ID de contacto inválido.', 422);
+            return;
+        }
+        if (!$this->model->contacto($id)) {
+            $this->response->notFound('Contacto no encontrado.');
+            return;
+        }
+
+        $d = $this->validarContacto();
+        if ($d === null) return;
+
+        if ($d['email'] !== null && $this->model->emailEnUso($d['email'], $id)) {
+            $this->response->error('Ya existe otro contacto con ese correo.', 409);
+            return;
+        }
+
+        try {
+            $this->model->actualizarContacto($id, $d);
+            Audit::log('CONTACTO_EDITADO', 'Contacto', (string) $id, ['nombre' => $d['nombre']]);
+            $this->response->success(['id' => $id], 'Contacto actualizado correctamente.');
+        } catch (\Throwable $e) {
+            Logger::exception($e, ['origen' => __METHOD__]);
+            $this->response->internalError('Error al actualizar el contacto.');
+        }
+    }
+
+    public function bajaContacto(): void
+    {
+        $id = $this->idEntero($this->request->getBody('id'));
+        if ($id === null) {
+            $this->response->error('ID de contacto inválido.', 422);
+            return;
+        }
+        if (!$this->model->contacto($id)) {
+            $this->response->notFound('Contacto no encontrado.');
+            return;
+        }
+
+        try {
+            $this->model->bajaContacto($id);
+            Audit::log('CONTACTO_BAJA', 'Contacto', (string) $id);
+            $this->response->success(null, 'Contacto dado de baja.');
+        } catch (\Throwable $e) {
+            Logger::exception($e, ['origen' => __METHOD__]);
+            $this->response->internalError('Error al dar de baja el contacto.');
+        }
+    }
+
+    public function vinculoTelegram(): void
+    {
+        if (empty($this->service->canalesHabilitados()['TELEGRAM'])) {
+            $this->response->error('El canal Telegram no está configurado en el servidor.', 409);
+            return;
+        }
+        $id = $this->idEntero($this->request->getBody('id'));
+        if ($id === null || !$this->model->contacto($id)) {
+            $this->response->notFound('Contacto no encontrado.');
+            return;
+        }
+
+        try {
+            $codigo = $this->service->generarCodigoVinculo($id);
+            Audit::log('TELEGRAM_CODIGO_GENERADO', 'Contacto', (string) $id);
+
+            $enlace = null;
+            try {
+                $bot = $this->service->telegram()->obtenerBot();
+                if (!empty($bot['username'])) {
+                    $enlace = 'https://t.me/' . $bot['username'] . '?start=' . $codigo;
+                }
+            } catch (\Throwable $e) {
+                // Sin enlace: igual se puede vincular escribiendo el comando al bot
+                Logger::warning('No se pudo obtener el usuario del bot', ['error' => $e->getMessage()]);
+            }
+
+            $this->response->success([
+                'codigo'  => $codigo,
+                'comando' => '/start ' . $codigo,
+                'enlace'  => $enlace,
+                'horas'   => (int) $this->service->config()['limites']['codigo_vinculo_horas'],
+            ], 'Código generado.');
+        } catch (\Throwable $e) {
+            Logger::exception($e, ['origen' => __METHOD__]);
+            $this->response->internalError('Error al generar el código de vínculo.');
+        }
+    }
+
+    // ========================================================
+    // CONVERSACIONES Y MENSAJES
+    // ========================================================
+
+    public function conversaciones(): void
+    {
+        $canal = strtoupper((string) $this->request->getQuery('canal', ''));
+        $canal = in_array($canal, ['EMAIL', 'TELEGRAM'], true) ? $canal : null;
+        $estado = strtoupper((string) $this->request->getQuery('estado', ''));
+        $estado = in_array($estado, ['ABIERTA', 'CERRADA'], true) ? $estado : null;
+
+        $filas = array_map(fn(array $c) => [
+            'id'                  => (int) $c['IdConversacion'],
+            'idContacto'          => (int) $c['IdContacto'],
+            'canal'               => $c['Canal'],
+            'asunto'              => $c['Asunto'],
+            'estado'              => $c['Estado'],
+            'ultimoMensajeEn'     => $c['UltimoMensajeEn'],
+            'contacto'            => $c['ContactoNombre'],
+            'organizacion'        => $c['ContactoOrganizacion'],
+            'vista'               => $c['Vista'],
+            'totalMensajes'       => (int) $c['TotalMensajes'],
+        ], $this->model->listarConversaciones($canal, $estado));
+
+        $this->response->success(['conversaciones' => $filas]);
+    }
+
+    public function mensajes(): void
+    {
+        $id = $this->idEntero($this->request->getQuery('conversacion'));
+        if ($id === null) {
+            $this->response->error("Falta el parámetro 'conversacion'.", 422);
+            return;
+        }
+
+        $hilo = $this->service->leerHilo($id);
+        if ($hilo === null) {
+            $this->response->notFound('Conversación no encontrada.');
+            return;
+        }
+
+        $c = $hilo['conversacion'];
+        $this->response->success([
+            'conversacion' => [
+                'id'         => (int) $c['IdConversacion'],
+                'idContacto' => (int) $c['IdContacto'],
+                'canal'      => $c['Canal'],
+                'asunto'     => $c['Asunto'],
+                'estado'     => $c['Estado'],
+                'contacto'   => $c['ContactoNombre'],
+            ],
+            'mensajes' => array_map(fn(array $m) => [
+                'id'        => (int) $m['IdMensaje'],
+                'direccion' => $m['Direccion'],
+                'remitente' => $m['RemitenteTipo'],
+                'usuario'   => $m['UsuarioNombre'],
+                'cuerpo'    => $m['Cuerpo'],
+                'estado'    => $m['Estado'],
+                'error'     => $m['UltimoError'],
+                'intentos'  => (int) $m['Intentos'],
+                'fecha'     => $m['EnviadoRecibidoEn'] ?? $m['FechaCreacion'],
+            ], $hilo['mensajes']),
+        ]);
+    }
+
+    public function enviar(): void
+    {
+        $data = $this->validateRequired(['idContacto', 'canal', 'cuerpo']);
+        if ($data === null) return;
+
+        $idContacto = $this->idEntero($data['idContacto']);
+        if ($idContacto === null) {
+            $this->response->error('Contacto inválido.', 422);
+            return;
+        }
+        $idConv = isset($data['idConversacion']) && $data['idConversacion'] !== ''
+            ? $this->idEntero($data['idConversacion']) : null;
+        if (isset($data['idConversacion']) && $data['idConversacion'] !== '' && $idConv === null) {
+            $this->response->error('Conversación inválida.', 422);
+            return;
+        }
+
+        try {
+            $r = $this->service->enviar(
+                $idContacto,
+                (string) $data['canal'],
+                (string) $data['cuerpo'],
+                isset($data['asunto']) ? (string) $data['asunto'] : null,
+                $idConv,
+                'USUARIO',
+                $this->getUserId(),
+                $this->etiquetaUsuario()
+            );
+            $this->response->success($r, 'Mensaje en cola de envío.', 202);
+        } catch (MensajeriaException $e) {
+            $this->response->error($e->getMessage(), $e->codigoHttp());
+        } catch (\Throwable $e) {
+            Logger::exception($e, ['origen' => __METHOD__]);
+            $this->response->internalError('Error al encolar el mensaje.');
+        }
+    }
+
+    // ========================================================
+    // UTILIDADES
+    // ========================================================
+
+    /** Valida y normaliza los datos de un contacto del body. */
+    private function validarContacto(): ?array
+    {
+        $body = $this->validateRequired(['nombre']);
+        if ($body === null) return null;
+
+        $nombre = trim((string) $body['nombre']);
+        $org    = trim((string) ($body['organizacion'] ?? ''));
+        $email  = strtolower(trim((string) ($body['email'] ?? '')));
+
+        if (mb_strlen($nombre) > 150 || mb_strlen($org) > 150) {
+            $this->response->error('Nombre u organización demasiado largos (máx. 150).', 422);
+            return null;
+        }
+        if ($email !== '' && (mb_strlen($email) > 254 || !filter_var($email, FILTER_VALIDATE_EMAIL))) {
+            $this->response->error('Formato de correo inválido.', 422);
+            return null;
+        }
+
+        return [
+            'nombre'       => $nombre,
+            'organizacion' => $org !== '' ? $org : null,
+            'email'        => $email !== '' ? $email : null,
+        ];
+    }
+
+    private function idEntero(mixed $v): ?int
+    {
+        if (is_int($v)) {
+            return $v > 0 ? $v : null;
+        }
+        if (is_string($v) && ctype_digit($v) && (int) $v > 0) {
+            return (int) $v;
+        }
+        return null;
+    }
+
+    private function etiquetaUsuario(): string
+    {
+        return (string) ($this->getUserId() ?? 'SYSTEM');
+    }
+}

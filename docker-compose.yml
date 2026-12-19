@@ -1,6 +1,18 @@
+# Variables del módulo Mensajería (correo y Telegram). Vacías = canal deshabilitado.
+x-mensajeria-env: &mensajeria_env
+  MAIL_USER: ${MAIL_USER:-}
+  MAIL_APP_PASSWORD: ${MAIL_APP_PASSWORD:-}
+  MAIL_FROM_NAME: ${MAIL_FROM_NAME:-ObraSync}
+  MAIL_SMTP_HOST: ${MAIL_SMTP_HOST:-smtp.gmail.com}
+  MAIL_SMTP_PORT: ${MAIL_SMTP_PORT:-587}
+  MAIL_IMAP_HOST: ${MAIL_IMAP_HOST:-imap.gmail.com}
+  MAIL_IMAP_PORT: ${MAIL_IMAP_PORT:-993}
+  TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+
 services:
 
   app_php:
+    image: sgr_base_php:latest
     build:
       context: .
       dockerfile: docker/php/Dockerfile
@@ -20,6 +32,34 @@ services:
       APP_ENV: development
       APP_DEBUG: "true"
       TOKEN_SECRET: ${TOKEN_SECRET:?TOKEN_SECRET no está definido. Cree un archivo .env (ver .env.example) con un valor único y secreto.}
+      <<: *mensajeria_env
+    networks:
+      - sgr_base_network
+
+  # Proceso en segundo plano de Mensajería: envía la cola y recibe correo/Telegram.
+  # Debe haber UNA sola instancia (Telegram no admite dos consultas simultáneas).
+  mensajeria_worker:
+    image: sgr_base_php:latest
+    container_name: sgr_base_mensajeria
+    restart: always
+    command: ["php", "/var/www/html/scripts/mensajeria_worker.php"]
+    volumes:
+      - .:/var/www/html
+    environment:
+      DB_HOST: db_sqlserver
+      DB_PORT: 1433
+      DB_NAME: sgr_base_db
+      DB_USER: sa
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD no está definido. Cree un archivo .env (ver .env.example) con la contraseña real.}
+      APP_ENV: development
+      APP_DEBUG: "true"
+      TOKEN_SECRET: ${TOKEN_SECRET:?TOKEN_SECRET no está definido. Cree un archivo .env (ver .env.example) con un valor único y secreto.}
+      <<: *mensajeria_env
+    depends_on:
+      app_php:
+        condition: service_started
+      db_sqlserver:
+        condition: service_healthy
     networks:
       - sgr_base_network
 

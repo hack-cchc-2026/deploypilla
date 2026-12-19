@@ -1,0 +1,412 @@
+<?php
+/**
+ * ObraSync - Modelo del módulo Mensajería (schema prc)
+ *
+ * Contactos, conversaciones, mensajes y estado de sincronización de los
+ * canales de correo y Telegram. Todo con prepared statements.
+ */
+
+namespace App\Models;
+
+use App\Core\Database;
+
+class MensajeriaModel
+{
+    private Database $db;
+
+    public function __construct()
+    {
+        $this->db = Database::getInstance();
+    }
+
+    // ========================================================
+    // CONTACTOS
+    // ========================================================
+
+    public function listarContactos(): array
+    {
+        return $this->db->fetchAll(
+            "SELECT IdContacto, Nombre, Organizacion, Email, TelegramChatId,
+                    CASE WHEN TelegramCodigoVinculo IS NOT NULL AND TelegramCodigoExpira > SYSDATETIMEOFFSET()
+                         THEN 1 ELSE 0 END AS CodigoVigente,
+                    FechaCreacion
+             FROM prc.Contactos
+             WHERE Activo = 1
+             ORDER BY Nombre"
+        );
+    }
+
+    public function contacto(int $id): ?array
+    {
+        return $this->db->fetchOne(
+            'SELECT IdContacto, Nombre, Organizacion, Email, TelegramChatId, TelegramCodigoVinculo, TelegramCodigoExpira
+             FROM prc.Contactos WHERE IdContacto = :id AND Activo = 1',
+            [':id' => $id]
+        );
+    }
+
+    public function contactoPorEmail(string $email): ?array
+    {
+        return $this->db->fetchOne(
+            'SELECT IdContacto, Nombre, Email, TelegramChatId FROM prc.Contactos WHERE Email = :e AND Activo = 1',
+            [':e' => $email]
+        );
+    }
+
+    public function contactoPorChatId(int $chatId): ?array
+    {
+        return $this->db->fetchOne(
+            'SELECT IdContacto, Nombre, Email, TelegramChatId FROM prc.Contactos WHERE TelegramChatId = :c AND Activo = 1',
+            [':c' => $chatId]
+        );
+    }
+
+    public function emailEnUso(string $email, ?int $exceptoId = null): bool
+    {
+        return $this->db->exists(
+            'prc.Contactos',
+            'Email = :e AND Activo = 1 AND (:x IS NULL OR IdContacto <> :x2)',
+            [':e' => $email, ':x' => $exceptoId, ':x2' => $exceptoId]
+        );
+    }
+
+    public function crearContacto(array $d, string $usuario): int
+    {
+        return (int) $this->db->insert('prc.Contactos', [
+            'Nombre'          => $d['nombre'],
+            'Organizacion'    => $d['organizacion'],
+            'Email'           => $d['email'],
+            'UsuarioCreacion' => $usuario,
+        ]);
+    }
+
+    public function actualizarContacto(int $id, array $d): void
+    {
+        $this->db->update(
+            'prc.Contactos',
+            ['Nombre' => $d['nombre'], 'Organizacion' => $d['organizacion'], 'Email' => $d['email']],
+            'IdContacto = :id AND Activo = 1',
+            [':id' => $id]
+        );
+    }
+
+    public function bajaContacto(int $id): void
+    {
+        $this->db->update(
+            'prc.Contactos',
+            ['Activo' => 0, 'TelegramCodigoVinculo' => null, 'TelegramCodigoExpira' => null],
+            'IdContacto = :id',
+            [':id' => $id]
+        );
+    }
+
+    public function guardarCodigoVinculo(int $id, string $codigo, int $horas): void
+    {
+        $this->db->query(
+            'UPDATE prc.Contactos
+             SET TelegramCodigoVinculo = :c, TelegramCodigoExpira = DATEADD(HOUR, CAST(:h AS INT), SYSDATETIMEOFFSET())
+             WHERE IdContacto = :id AND Activo = 1',
+            [':c' => $codigo, ':h' => $horas, ':id' => $id]
+        );
+    }
+
+    /**
+     * Vincular un chat de Telegram usando un código vigente.
+     * @return array|null contacto vinculado, o null si el código no sirve
+     */
+    public function vincularTelegram(string $codigo, int $chatId): ?array
+    {
+        $c = $this->db->fetchOne(
+            'SELECT IdContacto, Nombre FROM prc.Contactos
+             WHERE TelegramCodigoVinculo = :c AND TelegramCodigoExpira > SYSDATETIMEOFFSET() AND Activo = 1',
+            [':c' => $codigo]
+        );
+        if (!$c) {
+            return null;
+        }
+        // Si ese chat ya estaba vinculado a otro contacto activo, se libera primero
+        $this->db->query(
+            'UPDATE prc.Contactos SET TelegramChatId = NULL WHERE TelegramChatId = :chat AND IdContacto <> :id',
+            [':chat' => $chatId, ':id' => $c['IdContacto']]
+        );
+        $this->db->query(
+            'UPDATE prc.Contactos
+             SET TelegramChatId = :chat, TelegramCodigoVinculo = NULL, TelegramCodigoExpira = NULL
+             WHERE IdContacto = :id',
+            [':chat' => $chatId, ':id' => $c['IdContacto']]
+        );
+        return $c;
+    }
+
+    // ========================================================
+    // CONVERSACIONES
+    // ========================================================
+
+    public function listarConversaciones(?string $canal, ?string $estado, int $limite = 100): array
+    {
+        $limite = max(1, min(200, $limite));
+        return $this->db->fetchAll(
+            "SELECT TOP ({$limite})
+                    c.IdConversacion, c.IdContacto, c.Canal, c.Asunto, c.Estado, c.UltimoMensajeEn,
+                    ct.Nombre AS ContactoNombre, ct.Organizacion AS ContactoOrganizacion,
+                    (SELECT TOP 1 LEFT(m.Cuerpo, 120) FROM prc.Mensajes m
+                      WHERE m.IdConversacion = c.IdConversacion AND m.Activo = 1
+                      ORDER BY m.IdMensaje DESC) AS Vista,
+                    (SELECT COUNT(*) FROM prc.Mensajes m
+                      WHERE m.IdConversacion = c.IdConversacion AND m.Activo = 1) AS TotalMensajes
+             FROM prc.Conversaciones c
+             JOIN prc.Contactos ct ON ct.IdContacto = c.IdContacto
+             WHERE c.Activo = 1
+               AND (:canal IS NULL OR c.Canal = :canal2)
+               AND (:estado IS NULL OR c.Estado = :estado2)
+             ORDER BY c.UltimoMensajeEn DESC",
+            [':canal' => $canal, ':canal2' => $canal, ':estado' => $estado, ':estado2' => $estado]
+        );
+    }
+
+    public function conversacion(int $id): ?array
+    {
+        return $this->db->fetchOne(
+            'SELECT c.IdConversacion, c.IdContacto, c.Canal, c.Asunto, c.Estado, c.UltimoMensajeEn,
+                    ct.Nombre AS ContactoNombre, ct.Email, ct.TelegramChatId
+             FROM prc.Conversaciones c JOIN prc.Contactos ct ON ct.IdContacto = c.IdContacto
+             WHERE c.IdConversacion = :id AND c.Activo = 1',
+            [':id' => $id]
+        );
+    }
+
+    /** Conversación abierta más reciente de un contacto en un canal (opcionalmente con el mismo asunto). */
+    public function conversacionAbierta(int $idContacto, string $canal, ?string $asuntoNormalizado = null): ?array
+    {
+        $filtroAsunto = $asuntoNormalizado !== null ? 'AND Asunto = :asunto' : '';
+        $params = [':c' => $idContacto, ':canal' => $canal];
+        if ($asuntoNormalizado !== null) {
+            $params[':asunto'] = $asuntoNormalizado;
+        }
+        return $this->db->fetchOne(
+            "SELECT TOP 1 IdConversacion, Asunto FROM prc.Conversaciones
+             WHERE IdContacto = :c AND Canal = :canal AND Estado = 'ABIERTA' AND Activo = 1 {$filtroAsunto}
+             ORDER BY UltimoMensajeEn DESC",
+            $params
+        );
+    }
+
+    public function crearConversacion(int $idContacto, string $canal, ?string $asunto, string $usuario): int
+    {
+        return (int) $this->db->insert('prc.Conversaciones', [
+            'IdContacto'      => $idContacto,
+            'Canal'           => $canal,
+            'Asunto'          => $asunto,
+            'UsuarioCreacion' => $usuario,
+        ]);
+    }
+
+    public function tocarConversacion(int $id): void
+    {
+        $this->db->query(
+            "UPDATE prc.Conversaciones SET UltimoMensajeEn = SYSDATETIMEOFFSET(), Estado = 'ABIERTA' WHERE IdConversacion = :id",
+            [':id' => $id]
+        );
+    }
+
+    /** Conversación que contiene alguno de los Message-ID dados (para enlazar respuestas de correo). */
+    public function conversacionPorIdsExternos(array $ids, int $idContacto): ?int
+    {
+        $ids = array_values(array_unique(array_filter($ids)));
+        if (!$ids) {
+            return null;
+        }
+        $params = [':contacto' => $idContacto];
+        $marcas = [];
+        foreach ($ids as $i => $id) {
+            $marcas[] = ":i{$i}";
+            $params[":i{$i}"] = $id;
+        }
+        $fila = $this->db->fetchOne(
+            'SELECT TOP 1 m.IdConversacion
+             FROM prc.Mensajes m JOIN prc.Conversaciones c ON c.IdConversacion = m.IdConversacion
+             WHERE c.IdContacto = :contacto AND c.Canal = \'EMAIL\' AND m.IdExterno IN (' . implode(',', $marcas) . ')
+             ORDER BY m.IdMensaje DESC',
+            $params
+        );
+        return $fila ? (int) $fila['IdConversacion'] : null;
+    }
+
+    // ========================================================
+    // MENSAJES
+    // ========================================================
+
+    public function mensajesDeConversacion(int $idConversacion): array
+    {
+        return $this->db->fetchAll(
+            "SELECT m.IdMensaje, m.Direccion, m.RemitenteTipo, m.Cuerpo, m.Estado, m.UltimoError,
+                    m.Intentos, m.EnviadoRecibidoEn, m.FechaCreacion,
+                    CASE WHEN m.RemitenteTipo = 'USUARIO'
+                         THEN COALESCE(LTRIM(RTRIM(CONCAT(up.Nombres, ' ', up.Apellidos))), u.Email) END AS UsuarioNombre
+             FROM prc.Mensajes m
+             LEFT JOIN sis.Usuarios u ON u.IdUsuario = m.IdUsuarioRemitente
+             LEFT JOIN sis.UsuariosPerfiles up ON up.IdUsuario = m.IdUsuarioRemitente
+             WHERE m.IdConversacion = :id AND m.Activo = 1
+             ORDER BY m.IdMensaje",
+            [':id' => $idConversacion]
+        );
+    }
+
+    public function mensaje(int $id): ?array
+    {
+        return $this->db->fetchOne(
+            'SELECT m.*, c.IdContacto, c.Canal, c.Asunto
+             FROM prc.Mensajes m JOIN prc.Conversaciones c ON c.IdConversacion = m.IdConversacion
+             WHERE m.IdMensaje = :id',
+            [':id' => $id]
+        );
+    }
+
+    public function encolarSaliente(int $idConversacion, string $cuerpo, string $remitenteTipo, ?string $idUsuario, string $usuario): int
+    {
+        return (int) $this->db->insert('prc.Mensajes', [
+            'IdConversacion'     => $idConversacion,
+            'Direccion'          => 'SALIENTE',
+            'RemitenteTipo'      => $remitenteTipo,
+            'IdUsuarioRemitente' => $idUsuario,
+            'Cuerpo'             => $cuerpo,
+            'Estado'             => 'EN_COLA',
+            'UsuarioCreacion'    => $usuario,
+        ]);
+    }
+
+    /** @return int|null id del mensaje, o null si ya existía (duplicado) */
+    public function guardarEntrante(int $idConversacion, string $cuerpo, ?string $idExterno): ?int
+    {
+        if ($idExterno !== null && $this->db->exists(
+            'prc.Mensajes',
+            'IdConversacion = :c AND IdExterno = :e',
+            [':c' => $idConversacion, ':e' => $idExterno]
+        )) {
+            return null;
+        }
+        $id = (int) $this->db->insert('prc.Mensajes', [
+            'IdConversacion'    => $idConversacion,
+            'Direccion'         => 'ENTRANTE',
+            'RemitenteTipo'     => 'CONTACTO',
+            'Cuerpo'            => $cuerpo,
+            'Estado'            => 'RECIBIDO',
+            'IdExterno'         => $idExterno,
+            'EnviadoRecibidoEn' => date('c'),
+            'UsuarioCreacion'   => 'CONTACTO',
+        ]);
+        $this->tocarConversacion($idConversacion);
+        return $id;
+    }
+
+    /** Envíos de un usuario en el último minuto (límite de tasa). */
+    public function enviosRecientesDeUsuario(string $idUsuario): int
+    {
+        return (int) $this->db->fetchColumn(
+            "SELECT COUNT(*) FROM prc.Mensajes
+             WHERE IdUsuarioRemitente = :u AND Direccion = 'SALIENTE' AND FechaCreacion > DATEADD(MINUTE, -1, SYSDATETIMEOFFSET())",
+            [':u' => $idUsuario]
+        );
+    }
+
+    // ========================================================
+    // COLA DE ENVÍO (proceso en segundo plano)
+    // ========================================================
+
+    /** Devuelve a la cola los mensajes que quedaron "ENVIANDO" por una caída del proceso. */
+    public function recuperarAtascados(): void
+    {
+        $this->db->query(
+            "UPDATE prc.Mensajes SET Estado = 'EN_COLA'
+             WHERE Estado = 'ENVIANDO' AND FechaActualizacion < DATEADD(MINUTE, -5, SYSDATETIMEOFFSET())"
+        );
+    }
+
+    /**
+     * Reclama un lote de mensajes pendientes marcándolos ENVIANDO.
+     * @return int[] ids reclamados
+     */
+    public function reclamarPendientes(int $limite): array
+    {
+        $limite = max(1, min(50, $limite));
+        $stmt = $this->db->query(
+            "SET NOCOUNT ON;
+             DECLARE @t TABLE (IdMensaje INT);
+             UPDATE TOP ({$limite}) prc.Mensajes
+                SET Estado = 'ENVIANDO', Intentos = Intentos + 1
+             OUTPUT INSERTED.IdMensaje INTO @t
+             WHERE Estado = 'EN_COLA' AND Activo = 1
+               AND (ProximoIntento IS NULL OR ProximoIntento <= SYSDATETIMEOFFSET());
+             SELECT IdMensaje FROM @t ORDER BY IdMensaje;"
+        );
+        return array_map('intval', array_column($stmt->fetchAll(), 'IdMensaje'));
+    }
+
+    public function marcarEnviado(int $id, ?string $idExterno): void
+    {
+        $this->db->query(
+            "UPDATE prc.Mensajes
+             SET Estado = 'ENVIADO', IdExterno = :e, UltimoError = NULL, EnviadoRecibidoEn = SYSDATETIMEOFFSET()
+             WHERE IdMensaje = :id",
+            [':e' => $idExterno, ':id' => $id]
+        );
+    }
+
+    public function marcarFallo(int $id, string $error, bool $definitivo, int $esperaSeg): void
+    {
+        $this->db->query(
+            "UPDATE prc.Mensajes
+             SET Estado = :estado, UltimoError = :err,
+                 ProximoIntento = DATEADD(SECOND, CAST(:espera AS INT), SYSDATETIMEOFFSET())
+             WHERE IdMensaje = :id",
+            [
+                ':estado' => $definitivo ? 'FALLIDO' : 'EN_COLA',
+                ':err'    => mb_substr($error, 0, 500),
+                ':espera' => $esperaSeg,
+                ':id'     => $id,
+            ]
+        );
+    }
+
+    /** Message-ID previos de un hilo de correo (más antiguos primero) para armar References. */
+    public function idsExternosDeHilo(int $idConversacion, int $limite = 6): array
+    {
+        $limite = max(1, min(20, $limite));
+        $filas = $this->db->fetchAll(
+            "SELECT TOP ({$limite}) IdExterno FROM prc.Mensajes
+             WHERE IdConversacion = :c AND IdExterno IS NOT NULL AND Estado IN ('ENVIADO', 'RECIBIDO')
+             ORDER BY IdMensaje DESC",
+            [':c' => $idConversacion]
+        );
+        return array_reverse(array_column($filas, 'IdExterno'));
+    }
+
+    // ========================================================
+    // ESTADO DE SINCRONIZACIÓN
+    // ========================================================
+
+    public function estadoSync(string $canal): ?array
+    {
+        return $this->db->fetchOne(
+            'SELECT Canal, UltimoValor, UltimoCicloEn, UltimoError FROM prc.EstadoSincronizacion WHERE Canal = :c',
+            [':c' => $canal]
+        );
+    }
+
+    public function guardarEstadoSync(string $canal, ?string $valor, ?string $error): void
+    {
+        $existe = $this->db->exists('prc.EstadoSincronizacion', 'Canal = :c', [':c' => $canal]);
+        if ($existe) {
+            $sql = 'UPDATE prc.EstadoSincronizacion
+                    SET UltimoValor = COALESCE(:v, UltimoValor), UltimoCicloEn = SYSDATETIMEOFFSET(), UltimoError = :e
+                    WHERE Canal = :c';
+            $this->db->query($sql, [':v' => $valor, ':e' => $error !== null ? mb_substr($error, 0, 500) : null, ':c' => $canal]);
+            return;
+        }
+        $this->db->query(
+            'INSERT INTO prc.EstadoSincronizacion (Canal, UltimoValor, UltimoCicloEn, UltimoError)
+             VALUES (:c, :v, SYSDATETIMEOFFSET(), :e)',
+            [':c' => $canal, ':v' => $valor, ':e' => $error !== null ? mb_substr($error, 0, 500) : null]
+        );
+    }
+}

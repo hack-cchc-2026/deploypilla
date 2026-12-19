@@ -2541,3 +2541,73 @@ button[disabled] {
         bottom: 16px;
     }
 }
+
+/* ============================================================
+   MENSAJERÍA (correo y Telegram)
+   ============================================================ */
+.msj-canales { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+
+.msj-layout {
+    display: grid;
+    grid-template-columns: 320px 1fr;
+    gap: 16px;
+    min-height: 480px;
+}
+
+.msj-lista-wrap { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+
+.msj-lista {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    overflow-y: auto;
+    max-height: 560px;
+}
+
+.msj-item {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    text-align: left;
+    padding: 10px 12px;
+    background: white;
+    border: 1px solid var(--gray-200);
+    border-radius: 8px;
+    cursor: pointer;
+    font: inherit;
+    color: var(--gray-800);
+}
+.msj-item:hover { border-color: var(--gray-300); background: var(--gray-50); }
+.msj-item.activa { border-color: var(--primary); background: var(--primary-light); }
+.msj-item-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.msj-item-asunto { font-size: 0.85rem; font-weight: 600; color: var(--gray-700); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msj-item-vista { font-size: 0.8rem; color: var(--gray-500); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msj-item-fecha { font-size: 0.72rem; color: var(--gray-400); }
+
+.msj-hilo-wrap {
+    display: flex;
+    flex-direction: column;
+    border: 1px solid var(--gray-200);
+    border-radius: 10px;
+    min-width: 0;
+    background: white;
+}
+.msj-hilo-cab { padding: 12px 16px; border-bottom: 1px solid var(--gray-200); display: flex; flex-direction: column; gap: 4px; }
+.msj-hilo-asunto { font-size: 0.85rem; color: var(--gray-500); }
+.msj-mensajes { flex: 1; overflow-y: auto; max-height: 420px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; background: var(--gray-50); }
+.msj-msg { max-width: 78%; display: flex; flex-direction: column; gap: 3px; }
+.msj-msg.saliente { align-self: flex-end; align-items: flex-end; }
+.msj-msg.entrante { align-self: flex-start; }
+.msj-msg-meta { font-size: 0.72rem; color: var(--gray-500); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.msj-msg-cuerpo { padding: 9px 12px; border-radius: 10px; white-space: pre-wrap; word-break: break-word; font-size: 0.9rem; line-height: 1.45; }
+.msj-msg.saliente .msj-msg-cuerpo { background: var(--primary); color: white; border-bottom-right-radius: 3px; }
+.msj-msg.entrante .msj-msg-cuerpo { background: white; border: 1px solid var(--gray-200); color: var(--gray-800); border-bottom-left-radius: 3px; }
+.msj-error { color: var(--danger); font-size: 0.72rem; }
+.msj-responder { display: flex; gap: 10px; align-items: flex-end; padding: 12px 16px; border-top: 1px solid var(--gray-200); }
+.msj-responder textarea { flex: 1; resize: vertical; }
+.msj-vacio { padding: 40px 16px; text-align: center; color: var(--gray-400); font-size: 0.9rem; }
+
+@media (max-width: 860px) {
+    .msj-layout { grid-template-columns: 1fr; }
+    .msj-lista { max-height: 240px; }
+}
