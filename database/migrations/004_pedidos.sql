@@ -1,5 +1,5 @@
 -- ============================================================
--- 003_pedidos.sql — Módulo `pedidos` (trazabilidad de órdenes de compra)
+-- 004_pedidos.sql — Módulo `pedidos` (trazabilidad de órdenes de compra)
 -- Cambio OpenSpec: agregar-modulo-pedidos
 -- Idempotente. Aplicar con: php scripts/apply_migrations.php  (o sqlcmd -f 65001)
 -- ============================================================

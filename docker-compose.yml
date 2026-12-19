@@ -8,10 +8,10 @@ x-mensajeria-env: &mensajeria_env
   MAIL_IMAP_HOST: ${MAIL_IMAP_HOST:-imap.gmail.com}
   MAIL_IMAP_PORT: ${MAIL_IMAP_PORT:-993}
   TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
-  # Dirección pública de la app: arma los enlaces de acción (celular) de Pedidos
+  # Dirección pública de la app: arma los enlaces de acción (celular) de Pedidos y los de confirmación por correo
   APP_URL: ${APP_URL:-http://localhost:8081}
   PEDIDOS_ENLACE_HORAS: ${PEDIDOS_ENLACE_HORAS:-48}
-  # Agente de IA: Ollama (local) u OpenRouter. Vacío = el agente no responde.
+  # Agente de IA. Proveedores: ollama / openrouter (LLM_*) o gemini / anthropic (clave + AGENTE_PROVEEDOR). Vacío = no responde.
   LLM_PROVIDER: ${LLM_PROVIDER:-}
   LLM_BASE_URL: ${LLM_BASE_URL:-}
   LLM_MODEL: ${LLM_MODEL:-}
@@ -19,6 +19,10 @@ x-mensajeria-env: &mensajeria_env
   LLM_VOZ_MODEL: ${LLM_VOZ_MODEL:-}
   LLM_VOZ_VOZ: ${LLM_VOZ_VOZ:-}
   LLM_TIMEOUT: ${LLM_TIMEOUT:-120}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  AGENTE_PROVEEDOR: ${AGENTE_PROVEEDOR:-}
+  AGENTE_MODELO: ${AGENTE_MODELO:-}
   PEDIDOS_AVISO_SIN_DESPACHO_HORAS: ${PEDIDOS_AVISO_SIN_DESPACHO_HORAS:-24}
   PEDIDOS_DISPUTA_DIAS_MAX: ${PEDIDOS_DISPUTA_DIAS_MAX:-7}
 
