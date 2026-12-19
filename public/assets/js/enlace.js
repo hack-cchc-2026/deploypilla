@@ -38,14 +38,13 @@
         ['ENTREGADO_A_TRANSPORTISTA', 'Entregado al transportista', 'el proveedor'],
         ['EN_RUTA', 'En ruta', 'el proveedor'],
         ['ENTREGADO_EN_DESTINO', 'Entregado en la obra', 'el proveedor lo informa y la obra lo confirma'],
-        ['EN_INSPECCION_RECEPCION', 'Inspección de la recepción', 'la obra (cliente)'],
-        ['INGRESADO_A_BODEGA', 'Ingresado a bodega', 'la obra (cliente)'],
     ];
     // Estados fuera del camino normal, ubicados en el paso donde ocurren
     const EQUIVALE = {
         REVISION_CON_DIFERENCIAS: 'EN_REVISION_ORIGEN', REPROGRAMADO: 'EN_RUTA', INCIDENCIA_RUTA: 'EN_RUTA',
-        RECEPCION_CONFORME: 'EN_INSPECCION_RECEPCION', RECEPCION_PARCIAL: 'EN_INSPECCION_RECEPCION',
-        RECEPCION_RECHAZADA: 'EN_INSPECCION_RECEPCION', EN_DISPUTA_O_REPOSICION: 'EN_INSPECCION_RECEPCION',
+        EN_INSPECCION_RECEPCION: 'ENTREGADO_EN_DESTINO', RECEPCION_CONFORME: 'ENTREGADO_EN_DESTINO',
+        RECEPCION_PARCIAL: 'ENTREGADO_EN_DESTINO', RECEPCION_RECHAZADA: 'ENTREGADO_EN_DESTINO',
+        EN_DISPUTA_O_REPOSICION: 'ENTREGADO_EN_DESTINO', INGRESADO_A_BODEGA: 'ENTREGADO_EN_DESTINO',
     };
     const ACTORES = { EMISOR: 'el comprador', APROBADOR: 'el aprobador', BODEGA_ORIGEN: 'la bodega', REPARTIDOR: 'el repartidor', RECEPCIONISTA: 'el recepcionista' };
 
@@ -291,13 +290,10 @@
         let cuerpo = '';
         if (d.modo === 'FINAL') {
             cuerpo = '<div class="en-card"><div class="en-exito">Pedido cerrado ✔</div><p class="en-ayuda">Ya no requiere acciones. Puede consultar su historial abajo.</p></div>';
-        } else if (d.modo === 'CHECK') {
-            cuerpo = `<div class="en-card"><h3 class="en-h">Le toca a usted</h3>${d.acciones.map(botonCheck).join('')}
-                <div class="en-fila"><button class="en-btn sec" id="en-ver-chat">${est.chatVisible ? 'Ocultar chat' : '💬 Preguntar o hablar'}</button></div></div>`;
-        } else if (d.modo === 'CHAT') {
-            const rapidas = d.acciones.filter(a => a.simple).map(botonCheck).join('');
-            cuerpo = `<div class="en-card"><h3 class="en-h">Le toca a usted</h3><p class="en-ayuda" style="margin-top:0">${esc(guia(d))}</p>${rapidas}</div>`;
-            est.chatVisible = true;
+        } else if (d.modo === 'CHECK' || d.modo === 'CHAT') {
+            // Todo se resuelve tocando: botón directo si el paso no pide datos, formulario si los pide. El chat es opcional.
+            cuerpo = `<div class="en-card"><h3 class="en-h">Le toca a usted</h3>${d.acciones.map(a => a.simple ? botonCheck(a) : formAccion(a)).join('')}
+                <div class="en-fila"><button class="en-btn sec" id="en-ver-chat">${est.chatVisible ? 'Ocultar chat' : '💬 Preguntar o hablar (opcional)'}</button></div></div>`;
         } else {
             cuerpo = '<div class="en-card"><p class="en-ayuda" style="margin:0">Ahora no le toca actuar. Puede consultar el estado cuando quiera.</p></div>';
             est.chatVisible = true;
@@ -311,7 +307,7 @@
                 <div class="en-fila"><span class="en-badge">${esc(estado(p.estado))}</span><span class="en-badge ${riesgo[0]}">${riesgo[1]}</span></div>
                 <div class="en-datos">
                     <div><small>Ventana de entrega</small>${esc(fmt(p.ventanaDesde))}<br>→ ${esc(fmt(p.ventanaHasta))}</div>
-                    <div><small>Llegada estimada</small>${esc(fmt(p.eta))}</div>
+                    <div><small>Hora estimada de entrega</small>${esc(fmt(p.eta))}</div>
                     <div><small>Recibe en obra</small>${esc(p.responsableRecepcion)}</div>
                     <div><small>Espera a</small>${esc(p.siguienteActor.map(a => ACTORES[a] || a).join(' / ') || '—')}</div>
                 </div>
@@ -356,11 +352,96 @@
         </div>`;
     }
 
+    /** Formulario de un paso que necesita datos (hora de entrega, cantidades, motivo, guía…). Se abre al tocar su título. */
+    function formAccion(a) {
+        const p = est.d.pedido;
+        const campo = (txt, html) => `<label class="en-lbl">${txt}${html}</label>`;
+        const partes = [];
+        if (a.requiereRepartidor) {
+            partes.push(campo('Quién retira (transportista) *', `<input type="text" class="en-select f-transp" maxlength="150" autocomplete="off" placeholder="Nombre de la persona o empresa" value="${esc(p.transportista || '')}">`));
+        }
+        if (a.requiereEta) {
+            partes.push(campo('Hora estimada de entrega *', `<input type="datetime-local" class="en-select f-eta" value="${esc(aInput(p.eta))}">`));
+        }
+        if (a.items !== 'NINGUNO') {
+            const rec = a.items === 'RECEPCION';
+            const filas = p.items.map(i => `<tr data-sku="${esc(i.sku)}"><td>${esc(i.sku)}<small>${esc(i.descripcion)}</small></td>
+                <td class="der">${esc(String(Number(i.solicitada)))}</td>
+                <td><input type="number" class="en-cant f-cant" min="0" step="any" inputmode="decimal" value="${esc(String(Number((rec ? i.recibida : i.despachada) ?? i.solicitada)))}" aria-label="Cantidad de ${esc(i.sku)}"></td>
+                ${rec ? '<td><label class="en-dan"><input type="checkbox" class="f-dan"> dañado</label></td>' : ''}</tr>`).join('');
+            partes.push(`<div class="en-lbl">${rec ? 'Cantidades recibidas *' : 'Cantidades que puede despachar *'}</div>
+                <table class="en-tabla"><thead><tr><th>Producto</th><th class="der">Pedido</th><th>${rec ? 'Recibido' : 'Despachar'}</th>${rec ? '<th></th>' : ''}</tr></thead><tbody>${filas}</tbody></table>`);
+        }
+        if (a.requiereObservacion) {
+            partes.push(campo('Motivo *', '<textarea class="en-select f-obs" rows="2" maxlength="500" placeholder="Cuéntenos qué pasó"></textarea>'));
+        } else if (a.requiereEta) {
+            partes.push(campo('Observaciones (obligatorio si la hora queda fuera de la ventana de entrega)', '<textarea class="en-select f-obs" rows="2" maxlength="500" placeholder="Motivo del cambio, si corresponde"></textarea>'));
+        }
+        if (a.requiereEvidencia) {
+            partes.push(campo('Número de guía', '<input type="text" class="en-select f-guia" maxlength="100" autocomplete="off">'));
+            partes.push(campo('o enlace a una foto', '<input type="url" class="en-select f-foto" maxlength="500" placeholder="https://…">'));
+        }
+        return `<details class="en-form" data-form="${esc(a.estadoNuevo)}">
+            <summary>${esc(a.etiqueta)}</summary>
+            ${partes.join('')}
+            <button class="en-check en-enviar-form" type="button" data-enviar="${esc(a.estadoNuevo)}"><span class="en-tic">✔</span><span>Confirmar: ${esc(a.etiqueta)}</span></button>
+        </details>`;
+    }
+
+    /** Valor de un datetime-local a partir de un ISO con zona (hora local del navegador). */
+    function aInput(iso) {
+        if (!iso) return '';
+        const d = new Date(iso);
+        if (isNaN(d)) return '';
+        const z = n => String(n).padStart(2, '0');
+        return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
+    }
+
+    function enviarForm(btn) {
+        if (est.ocupado) return;
+        const a = est.d.acciones.find(x => x.estadoNuevo === btn.dataset.enviar);
+        const f = btn.closest('.en-form');
+        if (!a || !f) return;
+        const v = sel => f.querySelector(sel);
+        const cuerpo = { estadoNuevo: a.estadoNuevo };
+        if (a.requiereRepartidor) {
+            const t = v('.f-transp').value.trim();
+            if (!t) return mostrarError('Escriba el nombre de quien retira el pedido.');
+            cuerpo.transportista = t;
+        }
+        if (a.requiereEta) {
+            const e = v('.f-eta').value;
+            const dt = e ? new Date(e) : null;
+            if (!dt || isNaN(dt)) return mostrarError('Indique la hora estimada de entrega.');
+            cuerpo.fechaEstimadaEntrega = dt.toISOString();
+        }
+        if (a.items !== 'NINGUNO') {
+            const campo = a.items === 'RECEPCION' ? 'cantidadRecibida' : 'cantidadDespachada';
+            cuerpo.items = [...f.querySelectorAll('tr[data-sku]')].map(tr => {
+                const it = { sku: tr.dataset.sku, [campo]: tr.querySelector('.f-cant').value };
+                if (tr.querySelector('.f-dan')?.checked) it.estadoItem = 'DANADO';
+                return it;
+            });
+        }
+        const campoObs = v('.f-obs');
+        if (campoObs) {
+            const o = campoObs.value.trim();
+            if (!o && a.requiereObservacion) return mostrarError('Escriba el motivo.');
+            if (o) cuerpo.observaciones = o;
+        }
+        if (a.requiereEvidencia) {
+            const guia = v('.f-guia').value.trim(), foto = v('.f-foto').value.trim();
+            if (!guia && !foto) return mostrarError('Indique el número de guía o el enlace a una foto.');
+            cuerpo.evidencia = { numeroGuia: guia, urlFoto: foto };
+        }
+        ejecutar(cuerpo, btn);
+    }
+
     /** Qué datos pide cada paso, dicho en lenguaje simple. */
     function guia(d) {
         const partes = d.acciones.filter(a => !a.simple).map(a => {
             const pide = [];
-            if (a.requiereEta) pide.push('a qué hora llegará (por ejemplo "llego hoy a las 15:00")');
+            if (a.requiereEta) pide.push('la hora estimada de entrega (por ejemplo "llego hoy a las 15:00")');
             if (a.items === 'RECEPCION') pide.push('cuántas unidades recibió de cada producto (' + d.pedido.items.map(i => i.sku).join(', ') + ')');
             if (a.items === 'DESPACHO') pide.push('cuántas unidades puede despachar de cada producto (' + d.pedido.items.map(i => i.sku).join(', ') + ')');
             if (a.requiereObservacion) pide.push('el motivo');
@@ -396,12 +477,13 @@
 
     function enlazar() {
         document.querySelectorAll('[data-check]').forEach(b => b.addEventListener('click', () => check(b)));
+        document.querySelectorAll('[data-enviar]').forEach(b => b.addEventListener('click', () => enviarForm(b)));
         document.getElementById('en-ver-chat')?.addEventListener('click', () => { est.chatVisible = !est.chatVisible; pintar(); });
         document.getElementById('en-ver-pasos')?.addEventListener('click', () => { est.verPasos = !est.verPasos; pintar(); });
         if (document.getElementById('en-chat')) {
             const msgs = document.getElementById('en-msgs');
             est.hist = [];
-            burbuja('bot', est.d.modo === 'CHAT' ? 'Hola. ' + guia(est.d) : est.d.resumen);
+            burbuja('bot', est.d.modo === 'CHAT' ? 'Hola. Puede registrar los pasos con los botones de arriba. Aquí puede preguntar cómo va el pedido o dictar lo que hizo. ' + guia(est.d) : est.d.resumen);
             document.getElementById('en-enviar').addEventListener('click', enviarTexto);
             document.getElementById('en-texto').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviarTexto(); } });
             document.getElementById('en-mic')?.addEventListener('click', () => { desbloquearAudio(); est.usoVoz = true; est.sinHabla = 0; if (est.escuchando && !modeloVoz()) return; escuchar(); });
@@ -457,7 +539,11 @@
             est.armado = a.estadoNuevo;
             btn.classList.add('confirmar');
             btn.querySelector('span:last-child').textContent = 'Toque de nuevo para confirmar: ' + a.etiqueta;
-            setTimeout(() => { if (est.armado === a.estadoNuevo) { est.armado = null; pintar(); } }, 5000);
+            const rotulo = btn.querySelector('span:last-child');
+            setTimeout(() => {
+                if (est.armado === a.estadoNuevo) { est.armado = null; }
+                if (btn.isConnected) { btn.classList.remove('confirmar'); rotulo.textContent = a.etiqueta; }
+            }, 5000);
             return;
         }
         est.armado = null;
@@ -486,7 +572,7 @@
 
     function mostrarError(msg) {
         const ex = document.getElementById('en-exito');
-        if (ex) ex.innerHTML = `<div class="en-card"><div class="en-error">${esc(msg)}</div></div>`;
+        if (ex) { ex.innerHTML = `<div class="en-card"><div class="en-error">${esc(msg)}</div></div>`; ex.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
         hablar(msg);
     }
 

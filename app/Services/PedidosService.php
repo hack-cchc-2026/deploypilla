@@ -317,10 +317,10 @@ class PedidosService
         if (($enRuta || $estado === 'ENTREGADO_A_TRANSPORTISTA') && $eta && $desde && $hasta) {
             if ($eta > $hasta) {
                 $alertas[] = ['tipo' => 'ETA_FUERA', 'nivel' => 'EN_RIESGO',
-                    'mensaje' => 'La ETA informada (' . self::fechaCorta($eta) . ') queda DESPUÉS de la ventana comprometida (hasta ' . self::fechaCorta($hasta) . '): el pedido llegará tarde.'];
+                    'mensaje' => 'La hora estimada de entrega informada (' . self::fechaCorta($eta) . ') queda DESPUÉS de la ventana comprometida (hasta ' . self::fechaCorta($hasta) . '): el pedido llegará tarde.'];
             } elseif ($eta < $desde) {
                 $alertas[] = ['tipo' => 'ETA_FUERA', 'nivel' => 'EN_RIESGO',
-                    'mensaje' => 'La ETA informada (' . self::fechaCorta($eta) . ') queda ANTES de la ventana (desde ' . self::fechaCorta($desde) . '): puede saturar la bodega de obra.'];
+                    'mensaje' => 'La hora estimada de entrega informada (' . self::fechaCorta($eta) . ') queda ANTES de la ventana (desde ' . self::fechaCorta($desde) . '): puede saturar la bodega de obra.'];
             }
         }
         if ($preRuta && $desde && $hasta && $ahora <= $hasta) {
@@ -866,11 +866,11 @@ class PedidosService
                     $hasta = self::dt($p['VentanaHasta']);
                     $fuera = ($hasta && $eta > $hasta) || ($desde && $eta < $desde);
                     if ($fuera && $obs === null) {
-                        $err['observaciones'] = 'La ETA queda fuera de la ventana comprometida: explique el motivo en las observaciones.';
+                        $err['observaciones'] = 'La hora estimada de entrega queda fuera de la ventana comprometida: explique el motivo en las observaciones.';
                     }
                 }
             } catch (PedidosException $e) {
-                $err['fechaEstimadaEntrega'] = 'Obligatoria (ISO-8601) para este paso.';
+                $err['fechaEstimadaEntrega'] = 'Indique la hora estimada de entrega.';
             }
         } elseif (!empty($in['fechaEstimadaEntrega'])) {
             // ETA opcional informada fuera de un paso que la exige: se ignora (no se persiste dato no pedido)

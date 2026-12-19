@@ -250,6 +250,11 @@ class EnlacesService
         if (!$limpios) {
             throw new PedidosException('Escriba o diga su mensaje.', 422);
         }
+        // Una pregunta se interpreta sola: si se mezcla con lo anterior, el modelo la toma por la acción en curso
+        $ultimo = end($limpios);
+        if (preg_match('/[?¿]/u', $ultimo) === 1) {
+            $limpios = [$ultimo];
+        }
         $texto = mb_substr(implode("\n", $limpios), -(int) $cfg['texto_max']);
 
         $d = $this->pedidos->detalle($r['ctx'], $r['id']);
@@ -267,19 +272,49 @@ class EnlacesService
         $p = $asistente->interpretar($r['ctx'], $texto, $r['id'], self::OPERATIVOS);
 
         if ($p['intencion'] === 'consultar') {
-            return ['tipo' => 'consulta', 'respuesta' => $resumen];
+            return ['tipo' => 'consulta', 'respuesta' => $resumen . ' ' . $this->queHacer($d, $acciones)];
         }
         if ($p['estadoNuevo'] === null) {
             $opciones = implode('; ', array_map(fn($a) => '«' . $a['etiqueta'] . '»', $acciones));
-            return ['tipo' => 'no_entendido', 'respuesta' => 'No entendí qué quiere registrar. Ahora se puede: ' . $opciones . '.'];
+            return ['tipo' => 'no_entendido', 'respuesta' => 'No entendí qué quiere registrar. Ahora se puede: ' . $opciones . '. ' . $this->queHacer($d, $acciones)];
         }
         if (!$p['valida']) {
             return [
                 'tipo' => 'faltan', 'propuesta' => $p,
-                'respuesta' => 'Para registrar «' . $p['etiqueta'] . '» me falta o hay que corregir: ' . implode(' ', $p['errores']),
+                'respuesta' => 'Para registrar «' . $p['etiqueta'] . '» me falta o hay que corregir: ' . implode(' ', $p['errores'])
+                    . ' ' . $this->queHacer($d, array_values(array_filter($acciones, fn($a) => $a['estadoNuevo'] === $p['estadoNuevo']))),
             ];
         }
         return ['tipo' => 'propuesta', 'propuesta' => $p, 'respuesta' => $this->resumirPropuesta($p)];
+    }
+
+    /** Qué debe decir la persona para avanzar, en lenguaje simple (qué datos pide cada paso disponible). */
+    private function queHacer(array $d, array $acciones): string
+    {
+        $skus = implode(', ', array_map(fn($i) => $i['sku'], $d['items']));
+        $partes = [];
+        foreach ($acciones as $a) {
+            $pide = [];
+            if ($a['requiereRepartidor']) {
+                $pide[] = 'el nombre de quien retira';
+            }
+            if ($a['requiereEta']) {
+                $pide[] = 'la hora estimada de entrega (por ejemplo «llego hoy a las 15:00»)';
+            }
+            if ($a['items'] === 'RECEPCION') {
+                $pide[] = "cuánto recibió de cada producto ({$skus})";
+            } elseif ($a['items'] === 'DESPACHO') {
+                $pide[] = "cuánto puede despachar de cada producto ({$skus})";
+            }
+            if ($a['requiereObservacion']) {
+                $pide[] = 'el motivo';
+            }
+            if ($a['requiereEvidencia']) {
+                $pide[] = 'el número de guía o una foto';
+            }
+            $partes[] = '«' . $a['etiqueta'] . '»' . ($pide ? ': dígame ' . implode(', ', $pide) : ': solo dígame que lo hizo');
+        }
+        return $partes ? 'Para avanzar puede decir, por ejemplo — ' . implode(' · ', $partes) . '.' : '';
     }
 
     /** Límite de uso por enlace y minuto (cada llamada al modelo cuesta). */
@@ -327,7 +362,7 @@ class EnlacesService
         $t = 'Voy a registrar «' . $p['etiqueta'] . '» en la orden ' . $p['numeroOC'] . '.';
         if ($p['fechaEstimadaEntrega']) {
             try {
-                $t .= ' Llegada estimada: ' . (new \DateTimeImmutable($p['fechaEstimadaEntrega'], new \DateTimeZone('America/Santiago')))->format('d-m H:i') . '.';
+                $t .= ' Hora estimada de entrega: ' . (new \DateTimeImmutable($p['fechaEstimadaEntrega'], new \DateTimeZone('America/Santiago')))->format('d-m H:i') . '.';
             } catch (\Throwable) {
             }
         }
@@ -367,11 +402,9 @@ class EnlacesService
 
         $viaChat = ($in['viaChat'] ?? false) === true;
         $voz = ($in['voz'] ?? false) === true;
-        if (!$viaChat && !$accion['simple']) {
-            throw new PedidosException('Este paso necesita datos: use el chat para informarlos.', 422);
-        }
-
-        $cuerpo = $viaChat ? $in : ['transportista' => $in['transportista'] ?? null];
+        // Sin chat (botones y formulario de la página) solo pasan los campos del formulario; la validación es la misma
+        $cuerpo = $viaChat ? $in : array_intersect_key($in, array_flip(
+            ['transportista', 'fechaEstimadaEntrega', 'observaciones', 'items', 'evidencia']));
         $cuerpo['estadoNuevo'] = $estadoNuevo;
         $canal = !$viaChat ? 'ENLACE' : ($voz ? 'VOZ' : 'AGENTE_IA');
 

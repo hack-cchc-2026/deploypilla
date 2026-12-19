@@ -336,7 +336,7 @@ const SGR_Pedidos = {
                 <table>
                     <thead><tr>
                         <th>Orden</th><th>Obra</th><th>Proveedor</th><th>Estado</th>
-                        <th>Ventana de entrega</th><th>ETA</th><th>Situación</th><th>Espera a</th>
+                        <th>Ventana de entrega</th><th>Hora estimada</th><th>Situación</th><th>Espera a</th>
                     </tr></thead>
                     <tbody>${filas || '<tr><td colspan="8" class="text-center">No hay pedidos para mostrar.</td></tr>'}</tbody>
                 </table>
@@ -425,7 +425,7 @@ const SGR_Pedidos = {
                         <span class="badge ${this.claseEstado(e.estadoNuevo)}">${this.esc(this.estado(e.estadoNuevo))}</span>
                         <small>${this.esc(this.fmt(e.fecha))}</small>
                     </div>
-                    <div class="ped-tl-meta">${this.esc(e.actor)} · ${this.esc(this.rol(e.rol))} · ${this.esc(this.CANALES[e.canal] || e.canal)}${e.eta ? ` · ETA ${this.esc(this.fmt(e.eta))}` : ''}</div>
+                    <div class="ped-tl-meta">${this.esc(e.actor)} · ${this.esc(this.rol(e.rol))} · ${this.esc(this.CANALES[e.canal] || e.canal)}${e.eta ? ` · Hora estimada ${this.esc(this.fmt(e.eta))}` : ''}</div>
                     ${e.observaciones ? `<div class="ped-tl-obs">${this.esc(e.observaciones)}</div>` : ''}
                     ${ev ? `<div class="ped-tl-meta">${ev}</div>` : ''}
                 </div>
@@ -443,7 +443,7 @@ const SGR_Pedidos = {
                 <div><small>Obra</small><div>${this.esc(d.obra.nombre)}</div></div>
                 <div><small>Proveedor</small><div>${this.esc(d.proveedor.nombre)}${d.proveedor.organizacion ? ` · ${this.esc(d.proveedor.organizacion)}` : ''}</div></div>
                 <div><small>Ventana de entrega</small><div>${this.esc(this.fmt(d.ventanaDesde))} → ${this.esc(this.fmt(d.ventanaHasta))}</div></div>
-                <div><small>ETA informada</small><div>${this.esc(this.fmt(d.fechaEstimadaEntrega))}</div></div>
+                <div><small>Hora estimada de entrega</small><div>${this.esc(this.fmt(d.fechaEstimadaEntrega))}</div></div>
                 <div><small>Responsable de recepción</small><div>${this.esc(d.responsableRecepcion)}</div></div>
                 <div><small>Plazo de pago</small><div>${this.esc(d.plazoPagoDias)} días</div></div>
                 ${d.tipo === 'RETIRO' ? `<div><small>Orden de compra</small><div><a href="#" data-ver="${Number(d.idOrdenCompraPadre)}">${this.esc(d.numeroPadre)}</a></div></div>` : ''}
@@ -502,7 +502,7 @@ const SGR_Pedidos = {
                 <tbody>${saldo}</tbody>
             </table></div>
             ${retiros ? `<div class="table-container"><table>
-                <thead><tr><th>Retiro</th><th>Ventana</th><th>Estado</th><th>ETA</th><th>Riesgo</th></tr></thead>
+                <thead><tr><th>Retiro</th><th>Ventana</th><th>Estado</th><th>Hora estimada</th><th>Riesgo</th></tr></thead>
                 <tbody>${retiros}</tbody>
             </table></div>` : '<p class="ped-ayuda">Aún no hay retiros programados.</p>'}
             ${botones ? `<div class="ped-botones">${botones}</div>` : ''}`;
@@ -668,9 +668,9 @@ const SGR_Pedidos = {
 
         const eta = a.requiereEta ? `
             <div class="form-group">
-                <label for="ped-f-eta">Hora estimada de llegada (ETA) *</label>
+                <label for="ped-f-eta">Hora estimada de entrega *</label>
                 <input type="datetime-local" id="ped-f-eta" class="form-control" value="${this.esc(prop && prop.fechaEstimadaEntrega ? this.aInput(prop.fechaEstimadaEntrega) : '')}">
-                <small class="ped-ayuda">Ventana comprometida: ${this.esc(this.fmt(d.ventanaDesde))} → ${this.esc(this.fmt(d.ventanaHasta))}. Si la ETA queda fuera, explique el motivo en las observaciones.</small>
+                <small class="ped-ayuda">Ventana comprometida: ${this.esc(this.fmt(d.ventanaDesde))} → ${this.esc(this.fmt(d.ventanaHasta))}. Si la hora estimada queda fuera, explique el motivo en las observaciones.</small>
             </div>` : '';
 
         const sugerencia = prop ? `
@@ -948,7 +948,7 @@ const SGR_Pedidos = {
                 <div><strong>Propuesta</strong> · confianza ${Math.round(p.confianza * 100)}%</div>
                 <div>Orden: <strong>${this.esc(p.numeroOC || 'no identificada')}</strong></div>
                 <div>Cambio: <strong>${this.esc(p.etiqueta || 'ninguno')}</strong></div>
-                ${p.fechaEstimadaEntrega ? `<div>ETA: ${this.esc(this.fmt(this.aIso(p.fechaEstimadaEntrega.slice(0, 16))))}</div>` : ''}
+                ${p.fechaEstimadaEntrega ? `<div>Hora estimada: ${this.esc(this.fmt(this.aIso(p.fechaEstimadaEntrega.slice(0, 16))))}</div>` : ''}
                 ${items ? `<div>Cantidades: ${items}</div>` : ''}
                 ${p.observaciones ? `<div>Observaciones: ${this.esc(p.observaciones)}</div>` : ''}
                 ${p.faltan.length ? `<div>Faltan datos: ${p.faltan.map(f => this.esc(f)).join(', ')}</div>` : ''}

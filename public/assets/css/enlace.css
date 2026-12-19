@@ -96,3 +96,20 @@ h3.en-h { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; co
 .en-paso.ahora .en-paso-n { background: #2563eb; color: #fff; box-shadow: 0 0 0 4px #dbeafe; }
 .en-paso.ahora .en-paso-t { font-weight: 700; }
 .en-paso.falta .en-paso-t { color: #374151; }
+
+/* Formularios de los pasos que piden datos */
+.en-form { margin: 10px 0; border: 1px solid var(--g200); border-radius: 14px; padding: 4px 14px 14px; background: #fff; }
+.en-form > summary { cursor: pointer; font-weight: 700; padding: 14px 0; font-size: 1.05rem; list-style: none; }
+.en-form > summary::before { content: '▸ '; }
+.en-form[open] > summary::before { content: '▾ '; }
+.en-lbl { display: block; font-size: .85rem; font-weight: 600; color: var(--g700); margin-top: 10px; }
+.en-lbl .en-select { margin-top: 4px; }
+.en-tabla { width: 100%; border-collapse: collapse; margin: 6px 0; font-size: .95rem; }
+.en-tabla th { text-align: left; font-size: .75rem; color: #6b7280; padding: 4px; }
+.en-tabla td { padding: 6px 4px; border-top: 1px solid var(--g200); vertical-align: middle; }
+.en-tabla td small { display: block; color: #6b7280; }
+.en-tabla .der { text-align: right; }
+.en-cant { width: 90px; padding: 10px; border-radius: 10px; border: 1px solid var(--g200); font-size: 1rem; }
+.en-dan { font-size: .85rem; white-space: nowrap; }
+.en-enviar-form { margin-top: 14px; padding: 16px; font-size: 1.05rem; }
+.en-enviar-form .en-tic { font-size: 1.6rem; }
