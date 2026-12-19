@@ -75,6 +75,17 @@ return [
         ],
     ],
 
+    // Órdenes de compra recibidas por correo (el sistema va en copia). Lee PDF e imágenes con un modelo multimodal
+    // (solo OpenRouter, con LLM_DOC_MODEL). Sin modelo se lee únicamente el cuerpo del correo.
+    'oc_correo' => [
+        'habilitado'      => filter_var(getenv('OC_CORREO') !== false && getenv('OC_CORREO') !== '' ? getenv('OC_CORREO') : '1', FILTER_VALIDATE_BOOLEAN),
+        'modelo_doc'      => $usaLlm && $llmProveedor === 'openrouter' ? trim((string) getenv('LLM_DOC_MODEL')) : '',
+        'exigir_auth'     => filter_var(getenv('OC_CORREO_EXIGIR_AUTH') !== false && getenv('OC_CORREO_EXIGIR_AUTH') !== '' ? getenv('OC_CORREO_EXIGIR_AUTH') : '1', FILTER_VALIDATE_BOOLEAN),
+        // Servidor que verificó SPF/DKIM (Gmail agrega "Authentication-Results: mx.google.com; ..."). Vacío = cualquiera
+        'auth_servidor'   => strtolower(trim((string) (getenv('OC_CORREO_AUTH_SERVIDOR') !== false && getenv('OC_CORREO_AUTH_SERVIDOR') !== '' ? getenv('OC_CORREO_AUTH_SERVIDOR') : 'mx.google.com'))),
+        'por_hora_usuario' => 20,
+    ],
+
     // Consultas de seguimiento al proveedor (enlace de confirmación por correo)
     'seguimiento' => [
         'url_base'     => rtrim(getenv('APP_URL') ?: 'http://localhost:8081', '/'),

@@ -280,6 +280,7 @@ class Database
             'prc.OrquestadorEnlaces'        => 'IdOrquestadorEnlace',
             'prc.ObrasVentanas'             => 'IdObraVentana',
             'prc.ConsultasSeguimiento'     => 'IdConsulta',
+            'prc.IngresosCorreo'           => 'IdIngresoCorreo',
         ];
 
         return $pkMap[$table] ?? 'id';

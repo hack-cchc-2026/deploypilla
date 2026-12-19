@@ -51,6 +51,12 @@ class OrquestadorService
         return $ctx['esAdmin'] || in_array('EMISOR', $ctx['actores'], true);
     }
 
+    /** ¿Este usuario puede emitir órdenes (Comprador o administrador)? Lo usa la recepción por correo antes de leer nada. */
+    public function puedeEmitir(string $idUsuario): bool
+    {
+        return $this->puedeUsar($this->pedidos->contexto($idUsuario));
+    }
+
     /** Pantalla de gestión: enlaces propios (el administrador ve todos) y a quién se puede enviar uno. */
     public function listar(array $ctx): array
     {
@@ -363,7 +369,8 @@ class OrquestadorService
         switch ($intencion) {
             case 'crear_oc':
                 // Un enlace corresponde a una orden: si ya tiene la suya, lo que se dice es sobre ella
-                if (!$estado['editando'] && !empty($estado['ordenEnlace'])) {
+                // (salvo que ya haya una orden nueva en armado: ahí lo dicho es sobre ese borrador)
+                if (!$estado['editando'] && !empty($estado['ordenEnlace']) && $this->vacioOc($estado)) {
                     return $this->cargarParaEditar($r, $estado, $estado['ordenEnlace']['numero'], $oc, $prov);
                 }
                 // Si dice el número de una orden que ya existe, no es una orden nueva: es corregir esa
@@ -382,6 +389,12 @@ class OrquestadorService
                     $numero = $estado['ordenEnlace']['numero'];
                 } elseif ($numero === '' && !empty($estado['ultimaOc']['numero'])) {
                     $numero = $estado['ultimaOc']['numero'];
+                }
+                // Hay una orden nueva en armado y la persona no nombró ninguna orden existente ("cambia la ventana del 21 al 23"):
+                // el cambio es sobre ese borrador, no sobre la última orden ya enviada (que no se puede modificar)
+                if (empty($estado['editando']) && !$this->vacioOc($estado) && !preg_match('/\bOC[-\s]?[A-Za-z0-9]/iu', $texto)) {
+                    $this->mezclarOc($estado, $oc, $prov);
+                    return $this->avanzarOc($r, $estado);
                 }
                 return $this->cargarParaEditar($r, $estado, $numero, $oc, $prov);
 
@@ -1340,6 +1353,65 @@ TXT;
         $quien = $oc['proveedor'] ?? $plan['crearProveedor']['organizacion'] ?? 'el proveedor';
         return $this->responder($r, $estado, 'confirmar',
             "Listo: ingresé la orden {$res['numeroOC']} en borrador, asignada a {$quien}. ¿La envío a aprobación?");
+    }
+
+    /**
+     * Ingreso directo de una orden leída de un correo (el sistema iba en copia). Reutiliza las mismas validaciones del
+     * chat (evaluarOc) pero sin conversación: si algo falta o no es válido NO crea nada y devuelve lo que falta.
+     * Por seguridad no crea obras ni proveedores nuevos (un nombre mal leído no debe ensuciar el catálogo).
+     *
+     * @param array $oc datos extraídos (mismo formato que el chat); $idProveedor: contacto fijado por los destinatarios
+     * @return array{estado:string, numeroOC?:string, idOrden?:int, faltan:array, avisos:array, resumen?:string}
+     *         estado: CREADA (pendiente de aprobación) | BORRADOR (creada, no pudo pasar a aprobación) | INCOMPLETA
+     */
+    public function ingresarDesdeCorreo(string $idUsuario, array $oc, ?int $idProveedor = null): array
+    {
+        $ctx = $this->pedidos->contexto($idUsuario);
+        if (!$this->puedeUsar($ctx)) {
+            throw new PedidosException('El remitente no puede emitir órdenes de compra.', 403);
+        }
+        $oc['numeroOC'] = null;   // la numeración la da el sistema
+        if ($idProveedor !== null) {
+            foreach ($this->model->contactos() as $c) {
+                if ((int) $c['IdContacto'] === $idProveedor) {
+                    $oc['proveedor'] = $c['Organizacion'] ?: $c['Nombre'];
+                    break;
+                }
+            }
+        }
+        $estado = $this->estadoInicial([]);
+        $this->mezclarOc($estado, $oc, []);
+        $ev = $this->evaluarOc($ctx, $estado);
+        $faltan = $ev['faltan'];
+        if ($ev['plan']['crearObra'] !== null) {
+            $faltan[] = 'la obra «' . $ev['plan']['crearObra'] . '» no existe en el sistema (créela en Obras o indique el nombre exacto)';
+        }
+        if ($ev['plan']['crearProveedor'] !== null) {
+            $n = $ev['plan']['crearProveedor']['organizacion'] ?? $ev['plan']['crearProveedor']['nombre'] ?? '';
+            $faltan[] = 'el proveedor «' . $n . '» no está registrado (agréguelo en Proveedores o envíe el correo a su dirección registrada)';
+        }
+        if (!$ev['listo'] || $faltan) {
+            return ['estado' => 'INCOMPLETA', 'faltan' => array_values(array_unique($faltan ?: ['los datos de la orden'])), 'avisos' => $ev['avisos']];
+        }
+
+        $plan = $ev['plan'];
+        $ocFinal = $estado['oc'];
+        $res = Database::getInstance()->transaction(function () use ($ctx, $ocFinal, $plan) {
+            $d = $this->datosOrden($ctx, $ocFinal, $plan);
+            return $this->pedidos->crear($ctx, $d, 'CORREO');
+        });
+        Audit::log('OC_CORREO_CREADA', 'OrdenCompra', (string) $res['id'], ['numeroOC' => $res['numeroOC']], null, $idUsuario);
+
+        $resumen = count($ocFinal['items']) . ' producto(s) para ' . ($ocFinal['proveedor'] ?? 'el proveedor') . ', obra ' . ($ocFinal['obra'] ?? '')
+            . ', ventana del ' . self::fechaCorta($ocFinal['ventanaDesde']) . ' al ' . self::fechaCorta($ocFinal['ventanaHasta'])
+            . ', recibe ' . $plan['responsableRecepcion'] . ', pago a ' . $plan['plazoPagoDias'] . ' días';
+        try {
+            $this->pedidos->transicionar($ctx, (int) $res['id'], ['estadoNuevo' => 'PENDIENTE_APROBACION'], 'CORREO');
+        } catch (PedidosException $e) {
+            Logger::warning('Orden por correo creada pero no pasó a aprobación', ['orden' => $res['numeroOC'], 'error' => $e->getMessage()]);
+            return ['estado' => 'BORRADOR', 'numeroOC' => $res['numeroOC'], 'idOrden' => (int) $res['id'], 'faltan' => [$e->getMessage()], 'avisos' => $ev['avisos'], 'resumen' => $resumen];
+        }
+        return ['estado' => 'CREADA', 'numeroOC' => $res['numeroOC'], 'idOrden' => (int) $res['id'], 'faltan' => [], 'avisos' => $ev['avisos'], 'resumen' => $resumen];
     }
 
     // ========================================================

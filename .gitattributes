@@ -1,2 +1,5 @@
 # Scripts que corren en Linux/contenedores: siempre LF (un CRLF rompe el shebang).
 *.sh text eol=lf
+
+# Los PDF de ejemplo son binarios: sin conversion de saltos de linea (rompe su tabla de referencias)
+*.pdf binary

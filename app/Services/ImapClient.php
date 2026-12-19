@@ -95,10 +95,13 @@ class ImapClient
         return $uids;
     }
 
-    /** Descarga el mensaje crudo (máx. 256 KB) sin marcarlo como leído. */
+    /**
+     * Descarga el mensaje crudo (máx. 12 MB) sin marcarlo como leído. Alcanza para 3 adjuntos de hasta 4 MB; si el
+     * correo es más grande llega cortado y los adjuntos incompletos se descartan al leerlos (MimeMessage).
+     */
     public function obtenerMensaje(int $uid): string
     {
-        $resp = $this->comando("UID FETCH {$uid} (UID BODY.PEEK[]<0.262144>)");
+        $resp = $this->comando("UID FETCH {$uid} (UID BODY.PEEK[]<0.12582912>)");
         if (!$resp['ok'] || !preg_match('/\{(\d+)\}\r\n/', $resp['datos'], $m, PREG_OFFSET_CAPTURE)) {
             throw new \RuntimeException('No se pudo leer el correo.');
         }
