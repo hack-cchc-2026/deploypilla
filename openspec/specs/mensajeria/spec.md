@@ -129,3 +129,22 @@ El sistema DEBE responder los mensajes web con un agente de IA solo si `ANTHROPI
 - **DADO** que la API del agente falla repetidamente
 - **CUANDO** se agotan los reintentos
 - **ENTONCES** la conversación pasa a PERSONA y se registra en auditoría
+
+### Requirement: Consulta de seguimiento por correo
+El sistema SHALL permitir a personal autorizado enviar a un contacto con correo una consulta sobre un pedido, con preguntas elegidas de un catálogo fijo, y recibir la confirmación mediante un enlace de un solo uso sin iniciar sesión.
+
+#### Scenario: Envío
+- **CUANDO** personal con permiso envía una consulta con referencia y al menos una pregunta válida
+- **ENTONCES** se encola un correo HTML con botón de confirmación y queda una consulta PENDIENTE
+
+#### Scenario: Confirmación
+- **CUANDO** el proveedor abre el enlace vigente, responde y confirma
+- **ENTONCES** la consulta pasa a RESPONDIDA y la respuesta aparece como mensaje entrante en el hilo
+
+#### Scenario: Enlace inválido, vencido o ya usado
+- **CUANDO** se abre o confirma un enlace inexistente, vencido o usado
+- **ENTONCES** se muestra un mensaje genérico y no se modifica nada
+
+#### Scenario: Abrir el enlace no confirma
+- **CUANDO** un escáner de correo hace GET al enlace
+- **ENTONCES** no cambia el estado; solo POST registra la respuesta

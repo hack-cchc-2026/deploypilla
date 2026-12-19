@@ -40,6 +40,17 @@ return [
         'max_intentos' => 3,
     ],
 
+    // Consultas de seguimiento al proveedor (enlace de confirmación por correo)
+    'seguimiento' => [
+        'url_base'     => rtrim(getenv('APP_URL') ?: 'http://localhost:8081', '/'),
+        'vigencia_dias' => 7,
+        'preguntas'    => [
+            'PREPARADO'  => '¿El pedido ya fue preparado?',
+            'DESPACHADO' => '¿El pedido ya fue despachado?',
+            'ENTREGADO'  => '¿El pedido ya fue entregado en obra?',
+        ],
+    ],
+
     'cola' => [
         'max_intentos'           => (int) (getenv('MENSAJERIA_MAX_INTENTOS') ?: 3),
         'espera_reintento_seg'   => 60,

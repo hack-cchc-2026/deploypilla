@@ -269,9 +269,9 @@ class MensajeriaModel
         );
     }
 
-    public function encolarSaliente(int $idConversacion, string $cuerpo, string $remitenteTipo, ?string $idUsuario, string $usuario): int
+    public function encolarSaliente(int $idConversacion, string $cuerpo, string $remitenteTipo, ?string $idUsuario, string $usuario, ?string $html = null): int
     {
-        return (int) $this->db->insert('prc.Mensajes', [
+        $fila = [
             'IdConversacion'     => $idConversacion,
             'Direccion'          => 'SALIENTE',
             'RemitenteTipo'      => $remitenteTipo,
@@ -279,7 +279,56 @@ class MensajeriaModel
             'Cuerpo'             => $cuerpo,
             'Estado'             => 'EN_COLA',
             'UsuarioCreacion'    => $usuario,
-        ]);
+        ];
+        if ($html !== null) {
+            $fila['CuerpoHtml'] = $html;
+        }
+        return (int) $this->db->insert('prc.Mensajes', $fila);
+    }
+
+    // ========================================================
+    // CONSULTAS DE SEGUIMIENTO
+    // ========================================================
+
+    public function crearConsulta(array $fila): int
+    {
+        return (int) $this->db->insert('prc.ConsultasSeguimiento', $fila);
+    }
+
+    /** Consulta por hash de token, con indicador de vencimiento calculado en el servidor de BD. */
+    public function consultaPorHash(string $hash): ?array
+    {
+        return $this->db->fetchOne(
+            "SELECT c.*, CASE WHEN c.VenceEn < SYSDATETIMEOFFSET() THEN 1 ELSE 0 END AS Vencida,
+                    ct.Nombre AS ContactoNombre
+             FROM prc.ConsultasSeguimiento c JOIN prc.Contactos ct ON ct.IdContacto = c.IdContacto
+             WHERE c.TokenHash = :h AND c.Activo = 1",
+            [':h' => $hash]
+        );
+    }
+
+    /** Marca la consulta como respondida solo si sigue PENDIENTE (atómico: un solo uso). */
+    public function responderConsulta(int $id, string $respuestasJson, ?string $comentario): bool
+    {
+        return $this->db->update('prc.ConsultasSeguimiento', [
+            'Estado'             => 'RESPONDIDA',
+            'Respuestas'         => $respuestasJson,
+            'Comentario'         => $comentario,
+            'RespondidaEn'       => date('c'),
+            'FechaActualizacion' => date('c'),
+        ], "IdConsulta = :id AND Estado = 'PENDIENTE' AND VenceEn >= SYSDATETIMEOFFSET()", [':id' => $id]) === 1;
+    }
+
+    public function consultasDeContacto(int $idContacto): array
+    {
+        return $this->db->fetchAll(
+            "SELECT TOP 20 IdConsulta, Referencia, Preguntas, Estado, Respuestas, Comentario,
+                    FechaCreacion, RespondidaEn,
+                    CASE WHEN Estado = 'PENDIENTE' AND VenceEn < SYSDATETIMEOFFSET() THEN 1 ELSE 0 END AS Vencida
+             FROM prc.ConsultasSeguimiento
+             WHERE IdContacto = :c AND Activo = 1 ORDER BY IdConsulta DESC",
+            [':c' => $idContacto]
+        );
     }
 
     /** @return int|null id del mensaje, o null si ya existía (duplicado) */

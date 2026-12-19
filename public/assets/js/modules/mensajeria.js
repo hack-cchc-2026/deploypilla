@@ -82,7 +82,7 @@ const SGR_Mensajeria = {
             <div class="card">
                 <div class="card-header">
                     <h3>${SGR.getIcon('mail')} Mensajería</h3>
-                    ${this.can('POST') ? '<button class="btn btn-primary" id="msj-nuevo">+ Nuevo mensaje</button>' : ''}
+                    ${this.can('POST') ? '<div style="display:flex;gap:8px"><button class="btn" id="msj-consulta">Consulta de seguimiento</button><button class="btn btn-primary" id="msj-nuevo">+ Nuevo mensaje</button></div>' : ''}
                 </div>
                 <div class="card-body">
                     <div class="msj-canales" id="msj-canales"></div>
@@ -122,6 +122,39 @@ const SGR_Mensajeria = {
                     <div class="modal-footer">
                         <button class="btn" data-cerrar="msj-modal-mensaje">Cancelar</button>
                         <button class="btn btn-primary" id="msj-m-enviar">Enviar</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal-overlay" id="msj-modal-consulta">
+                <div class="modal">
+                    <div class="modal-header">
+                        <h3>Consulta de seguimiento</h3>
+                        <button class="modal-close" data-cerrar="msj-modal-consulta" aria-label="Cerrar">&times;</button>
+                    </div>
+                    <div class="modal-body">
+                        <p style="color:var(--gray-500);margin-bottom:12px">Envía un correo al proveedor con preguntas sobre un pedido y un botón para que confirme sin iniciar sesión.</p>
+                        <div class="form-group">
+                            <label for="msj-q-contacto">Proveedor (contacto con correo) *</label>
+                            <select id="msj-q-contacto" class="form-control"></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="msj-q-ref">Referencia del pedido *</label>
+                            <input type="text" id="msj-q-ref" class="form-control" maxlength="100" placeholder="Ej: OC-2026-0042">
+                        </div>
+                        <div class="form-group">
+                            <label>Preguntas *</label>
+                            <div id="msj-q-preguntas"></div>
+                        </div>
+                        <div class="form-group">
+                            <label for="msj-q-nota">Nota (opcional)</label>
+                            <textarea id="msj-q-nota" class="form-control" rows="3" maxlength="500"></textarea>
+                        </div>
+                        <div id="msj-q-previas"></div>
+                    </div>
+                    <div class="modal-footer">
+                        <button class="btn" data-cerrar="msj-modal-consulta">Cancelar</button>
+                        <button class="btn btn-primary" id="msj-q-enviar">Enviar consulta</button>
                     </div>
                 </div>
             </div>
@@ -196,6 +229,9 @@ const SGR_Mensajeria = {
         });
 
         document.getElementById('msj-nuevo')?.addEventListener('click', () => this.abrirNuevoMensaje());
+        document.getElementById('msj-consulta')?.addEventListener('click', () => this.abrirConsulta());
+        document.getElementById('msj-q-enviar').addEventListener('click', () => this.enviarConsulta());
+        document.getElementById('msj-q-contacto').addEventListener('change', () => this.cargarConsultasPrevias());
         document.getElementById('msj-m-enviar').addEventListener('click', () => this.enviarNuevo());
         document.getElementById('msj-m-contacto').addEventListener('change', () => this.actualizarCanales());
         document.getElementById('msj-m-canal').addEventListener('change', () => this.actualizarCanales(true));
@@ -517,6 +553,72 @@ const SGR_Mensajeria = {
             await this.abrir(r.data.idConversacion);
         } else {
             SGR.toast((r && r.message) || 'No se pudo enviar el mensaje.', 'error');
+        }
+    },
+
+    // ========================================================
+    // CONSULTA DE SEGUIMIENTO (correo con botón de confirmación)
+    // ========================================================
+    async abrirConsulta() {
+        const conCorreo = this.data.contactos.filter(c => c.email);
+        if (!this.data.canales.EMAIL) return SGR.toast('El correo no está configurado en el servidor.', 'warning');
+        if (!conCorreo.length) {
+            SGR.toast('Necesitas un contacto con correo en la pestaña «Contactos».', 'warning');
+            return this.cambiarTab('contactos');
+        }
+        const r = await SGR.api('/api/mensajeria/consultas');
+        if (!r || !r.success) return SGR.toast((r && r.message) || 'No se pudo cargar el catálogo.', 'error');
+        this.data.catalogo = r.data.catalogo;
+        document.getElementById('msj-q-contacto').innerHTML = conCorreo.map(c =>
+            `<option value="${Number(c.id)}">${this.esc(c.nombre)} — ${this.esc(c.email)}</option>`).join('');
+        document.getElementById('msj-q-preguntas').innerHTML = Object.entries(r.data.catalogo).map(([cod, txt], i) =>
+            `<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" name="msj-q-preg" value="${this.esc(cod)}" ${i < 2 ? 'checked' : ''}> ${this.esc(txt)}</label>`).join('');
+        document.getElementById('msj-q-ref').value = '';
+        document.getElementById('msj-q-nota').value = '';
+        this.abrirModal('msj-modal-consulta');
+        this.cargarConsultasPrevias();
+    },
+
+    async cargarConsultasPrevias() {
+        const box = document.getElementById('msj-q-previas');
+        const id = document.getElementById('msj-q-contacto').value;
+        box.innerHTML = '';
+        const r = await SGR.api('/api/mensajeria/consultas?contacto=' + encodeURIComponent(id));
+        if (!r || !r.success || !r.data.consultas.length) return;
+        const cat = r.data.catalogo;
+        const estados = { PENDIENTE: 'Pendiente', RESPONDIDA: 'Respondida', VENCIDA: 'Vencida' };
+        box.innerHTML = '<label>Consultas anteriores</label>' + r.data.consultas.map(c => {
+            const detalle = c.respuestas
+                ? ' — ' + c.preguntas.map(p => `${this.esc(cat[p] || p).replace(/^¿El pedido ya fue |\?$/g, '')}: ${c.respuestas[p] ? 'Sí' : 'No'}`).join(', ')
+                : '';
+            return `<div style="font-size:13px;margin:3px 0"><strong>${this.esc(c.referencia)}</strong> · ${estados[c.estado] || this.esc(c.estado)}${detalle}</div>`;
+        }).join('');
+    },
+
+    async enviarConsulta() {
+        const preguntas = [...document.querySelectorAll('input[name="msj-q-preg"]:checked')].map(i => i.value);
+        const referencia = document.getElementById('msj-q-ref').value.trim();
+        if (!referencia) return SGR.toast('Indica la referencia del pedido.', 'warning');
+        if (!preguntas.length) return SGR.toast('Elige al menos una pregunta.', 'warning');
+        const btn = document.getElementById('msj-q-enviar');
+        btn.disabled = true;
+        const r = await SGR.api('/api/mensajeria/consultas', {
+            method: 'POST',
+            body: {
+                idContacto: Number(document.getElementById('msj-q-contacto').value),
+                referencia, preguntas,
+                nota: document.getElementById('msj-q-nota').value.trim() || undefined,
+            },
+        });
+        btn.disabled = false;
+        if (r && r.success) {
+            this.cerrarModal('msj-modal-consulta');
+            SGR.toast('Consulta en cola de envío.', 'success');
+            this.cambiarTab('conversaciones');
+            await this.cargarConversaciones();
+            await this.abrir(r.data.idConversacion);
+        } else {
+            SGR.toast((r && r.message) || 'No se pudo enviar la consulta.', 'error');
         }
     },
 
