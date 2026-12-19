@@ -7,12 +7,15 @@ x-mensajeria-env: &mensajeria_env
   MAIL_SMTP_PORT: ${MAIL_SMTP_PORT:-587}
   MAIL_IMAP_HOST: ${MAIL_IMAP_HOST:-imap.gmail.com}
   MAIL_IMAP_PORT: ${MAIL_IMAP_PORT:-993}
+  TELEGRAM_USERS: ${TELEGRAM_USERS:-}
   TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
   # Dirección pública de la app: arma los enlaces de acción (celular) de Pedidos y los de confirmación por correo
   APP_URL: ${APP_URL:-http://localhost:8081}
   PEDIDOS_ENLACE_HORAS: ${PEDIDOS_ENLACE_HORAS:-48}
   PEDIDOS_ORQUESTADOR_HORAS: ${PEDIDOS_ORQUESTADOR_HORAS:-12}
   # Agente de IA. Proveedores: ollama / openrouter (LLM_*) o gemini / anthropic (clave + AGENTE_PROVEEDOR). Vacío = no responde.
+  LLM_FALLBACK_MODEL: ${LLM_FALLBACK_MODEL:-}
+  LLM_FALLBACK_URL: ${LLM_FALLBACK_URL:-http://host.docker.internal:11434/v1}
   LLM_PROVIDER: ${LLM_PROVIDER:-}
   LLM_BASE_URL: ${LLM_BASE_URL:-}
   LLM_MODEL: ${LLM_MODEL:-}

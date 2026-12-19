@@ -1,0 +1,59 @@
+services:
+  correo:
+    build:
+      context: agent
+      args:
+        PHP_IMAGE: ${CORREO_PHP_IMAGE:-sgr_base_php:latest}
+    restart: unless-stopped
+    init: true
+    user: www-data
+    volumes:
+      - ./agent:/var/www/html/agent:ro
+      - ./app:/var/www/html/app:ro
+      - ./config:/var/www/html/config:ro
+      - correo_state:/var/www/html/storage/correo-ai
+      - ./scripts:/var/www/html/scripts:ro
+      - ./database:/var/www/html/database:ro
+    ports: ["127.0.0.1:8094:8094"]
+    networks: [sgr_base_network]
+    depends_on:
+      db_sqlserver:
+        condition: service_healthy
+    environment:
+      DB_HOST: db_sqlserver
+      DB_NAME: sgr_base_db
+      DB_USER: ${CORREO_DB_USER:-sa}
+      DB_PASSWORD: ${CORREO_DB_PASSWORD:-${DB_PASSWORD:?}}
+      TOKEN_SECRET: ${TOKEN_SECRET:?}
+      CORREO_OLLAMA_MODEL: ${CORREO_OLLAMA_MODEL:-}
+      GMAIL_MAILBOX: ${GMAIL_MAILBOX:-}
+      GMAIL_IMAP_USER: ${GMAIL_IMAP_USER:-}
+      GMAIL_IMAP_PASSWORD: ${GMAIL_IMAP_PASSWORD:-}
+      GMAIL_IMAP_FOLDER: ${GMAIL_IMAP_FOLDER:-INBOX}
+      GMAIL_LABEL: ${GMAIL_LABEL:-ObraSync}
+      GMAIL_SENDERS: ${GMAIL_SENDERS:-}
+      CORREO_IA: ${CORREO_IA:-openrouter}
+      CORREO_IA_SENDERS: ${CORREO_IA_SENDERS:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      GRAPH_TRUST_STAMP: ${GRAPH_TRUST_STAMP:-0}
+      GRAPH_TENANT: ${GRAPH_TENANT:-}
+      GRAPH_CLIENT: ${GRAPH_CLIENT:-}
+      GRAPH_SECRET: ${GRAPH_SECRET:-}
+      GRAPH_MAILBOX: ${GRAPH_MAILBOX:-}
+      GRAPH_SINCE: ${GRAPH_SINCE:-}
+      OC_BUYERS: ${OC_BUYERS:-}
+      WA_PHONE_ID: ${WA_PHONE_ID:-}
+      WA_VERSION: ${WA_VERSION:-}
+      WA_VERIFY: ${WA_VERIFY:-}
+      WA_SECRET: ${WA_SECRET:-}
+      WA_TOKEN: ${WA_TOKEN:-}
+      WA_USERS: ${WA_USERS:-}
+    healthcheck:
+      test: ["CMD","python3","-c","import urllib.request; urllib.request.urlopen('http://localhost:8094/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  correo_state:

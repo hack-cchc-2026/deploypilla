@@ -11,6 +11,7 @@
 const SGR_Router = {
     // Mapeo de rutas a módulos JS
     modules: {
+        '/correo-ai': () => CorreoAI.init(),
         '/admin/modulos': () => SGR_Modulos.init(),
         '/admin/usuarios': () => SGR_Usuarios.init(),
         '/admin/roles': () => SGR_Roles.init(),
@@ -26,6 +27,7 @@ const SGR_Router = {
 
     // Mapeo de rutas a archivos JS (carga perezosa)
     scriptMap: {
+        '/correo-ai': '/assets/js/modules/correo-ai.js',
         '/admin/modulos': '/assets/js/modules/modulos.js',
         '/admin/usuarios': '/assets/js/modules/usuarios.js',
         '/admin/roles': '/assets/js/modules/roles.js',
@@ -175,6 +177,19 @@ const SGR_Router = {
             </div>
         `;
 
+        if (SGR.hasPermission('/correo-ai','GET')) {
+            const aviso = document.createElement('button');
+            aviso.className = 'btn btn-secondary';
+            aviso.textContent = 'Correo y revisión';
+            aviso.onclick = () => SGR.navigate('/correo-ai','/api/correo-ai');
+            contentEl.prepend(aviso);
+            const actualizar = async () => {
+                const r=await SGR.api('/api/correo-ai?resumen=1');
+                if (r?.success) aviso.textContent = `Correo · ${r.data.Pendientes} por revisar · ${r.data.alertas.length} pedidos con alertas`;
+            };
+            actualizar();
+            const timer=setInterval(() => aviso.isConnected ? actualizar() : clearInterval(timer),30000);
+        }
         if (typeof lucide !== 'undefined') lucide.createIcons();
 
         try {

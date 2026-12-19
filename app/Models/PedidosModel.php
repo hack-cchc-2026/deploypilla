@@ -198,8 +198,8 @@ class PedidosModel
             $params[':f_prov'] = $idProveedor;
         }
         if ($texto !== null && $texto !== '') {
-            $where .= " AND (oc.NumeroOC LIKE :f_texto ESCAPE '\\' OR ct.Nombre LIKE :f_texto2 ESCAPE '\\' OR o.Nombre LIKE :f_texto3 ESCAPE '\\')";
-            $like = '%' . addcslashes($texto, '%_[\\') . '%';
+            $where .= " AND (oc.NumeroOC LIKE :f_texto ESCAPE '!' OR ct.Nombre LIKE :f_texto2 ESCAPE '!' OR o.Nombre LIKE :f_texto3 ESCAPE '!')";
+            $like = '%' . strtr($texto, ['!' => '!!', '%' => '!%', '_' => '!_', '[' => '![']) . '%';
             $params[':f_texto']  = $like;
             $params[':f_texto2'] = $like;
             $params[':f_texto3'] = $like;
