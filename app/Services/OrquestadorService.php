@@ -365,6 +365,12 @@ class OrquestadorService
         $oc = is_array($m['oc'] ?? null) ? $m['oc'] : [];
         $prov = is_array($m['proveedor'] ?? null) ? $m['proveedor'] : [];
         $ref = is_string($m['referencia'] ?? null) ? (string) self::limpiarNombre(trim($m['referencia'])) : '';
+        // Si la persona escribió el número de una orden, ese manda sobre lo que interprete el modelo (con "¿y la OC-…-00001?"
+        // el modelo suele repetir la orden anterior). Solo se toma el primero si nombra uno solo.
+        if (in_array($intencion, ['consultar_oc', 'modificar_oc', 'enviar_aprobacion'], true)
+            && preg_match_all('/\bOC[-\s]?(\d{4})[-\s]?(\d{1,6})\b/iu', $texto, $nums, PREG_SET_ORDER) && count($nums) === 1) {
+            $ref = sprintf('OC-%s-%05d', $nums[0][1], (int) $nums[0][2]);
+        }
 
         switch ($intencion) {
             case 'crear_oc':

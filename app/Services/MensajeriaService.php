@@ -493,6 +493,11 @@ class MensajeriaService
                 } catch (\Throwable $e) {
                     Logger::warning('El agente continúa sin contexto de pedidos', ['error' => $e->getMessage()]);
                 }
+                // Con historiales largos el modelo repite estados dichos antes (ya desactualizados) e ignora el sistema:
+                // los datos vigentes viajan también pegados al último mensaje, que es lo que más pesa.
+                if ($pedidos !== '' && $historial && end($historial)['role'] === 'user') {
+                    $historial[array_key_last($historial)]['content'] .= "\n\n[Datos vigentes del sistema ahora mismo; prevalecen sobre lo dicho antes en la conversación:\n{$pedidos}]";
+                }
                 $texto = $agente->responder(
                     AgenteService::instrucciones((string) $conv['ContactoNombre'], $contacto['Organizacion'] ?? null, $pedidos),
                     $historial

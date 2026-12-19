@@ -1107,31 +1107,66 @@ class PedidosService
     private function notificarProveedor(array $p, string $estado, bool $hayDiferencias): void
     {
         $textos = [
-            'APROBADA'                => 'La orden %s fue APROBADA. Por favor revise el stock y confirme la preparación en Pedidos.',
+            'APROBADA'                => 'La orden %s fue validada: quedó bien ingresada en el sistema. Por favor revise el stock y confirme la preparación en Pedidos.',
             'RECHAZADA'               => 'La orden %s fue rechazada por el aprobador. No requiere acción de su parte.',
             'RECEPCION_PARCIAL'       => 'En la recepción de la orden %s hubo faltantes o daños. Revise el detalle en Pedidos.',
             'RECEPCION_RECHAZADA'     => 'La recepción de la orden %s fue rechazada en obra. Revise el detalle en Pedidos.',
             'EN_DISPUTA_O_REPOSICION' => 'La orden %s quedó en disputa o reposición. Se espera su respuesta en Pedidos (objetivo: una semana).',
             'INGRESADO_A_BODEGA'      => 'La orden %s fue recibida e ingresada a la bodega de la obra. Gracias.',
         ];
-        if (!isset($textos[$estado]) || empty($p['ProveedorIdUsuario'])) {
+        if (!isset($textos[$estado])) {
             return;
         }
+        // Tras la validación, el proveedor también recibe un correo para actualizar el estado, tenga o no cuenta del portal
+        $correo = $estado === 'APROBADA';
+        if (empty($p['ProveedorIdUsuario']) && !$correo) {
+            return;
+        }
+        $texto = sprintf($textos[$estado], $p['NumeroOC']);
+        $url = null;
         try {
-            $texto = sprintf($textos[$estado], $p['NumeroOC']);
             // Si al proveedor le toca actuar, el aviso lleva un enlace de un toque (check o chat de voz)
-            if (in_array($estado, ['APROBADA', 'EN_DISPUTA_O_REPOSICION'], true)) {
+            if (!empty($p['ProveedorIdUsuario']) && in_array($estado, ['APROBADA', 'EN_DISPUTA_O_REPOSICION'], true)) {
                 $url = (new EnlacesService($this))->emitirParaSistema($p, (string) $p['ProveedorIdUsuario']);
                 if ($url !== null) {
                     $texto .= "\nResponder desde el celular, sin contraseña (vale " . (int) $this->cfg['enlace_horas'] . " h): " . $url;
                 }
             }
-            (new MensajeriaService())->enviar(
-                (int) $p['IdProveedor'], 'WEB', $texto,
-                null, null, 'AGENTE', null, 'SISTEMA'
-            );
+            if (!empty($p['ProveedorIdUsuario'])) {
+                (new MensajeriaService())->enviar(
+                    (int) $p['IdProveedor'], 'WEB', $texto,
+                    null, null, 'AGENTE', null, 'SISTEMA'
+                );
+            }
         } catch (\Throwable $e) {
             Logger::warning('No se pudo avisar al proveedor por el chat', ['pedido' => $p['IdOrdenCompra'], 'error' => $e->getMessage()]);
+        }
+        if ($correo) {
+            $this->correoAlProveedorTrasValidacion($p, $url);
+        }
+    }
+
+    /** Correo al proveedor cuando la orden fue validada: qué debe hacer y cómo actualizar el estado. Mejor esfuerzo. */
+    private function correoAlProveedorTrasValidacion(array $p, ?string $url): void
+    {
+        try {
+            $obra = (string) ($p['ObraNombre'] ?? '');
+            $desde = self::dt($p['VentanaDesde'] ?? null);
+            $hasta = self::dt($p['VentanaHasta'] ?? null);
+            $ventana = $desde && $hasta ? 'entre el ' . self::fechaCorta($desde) . ' y el ' . self::fechaCorta($hasta) : null;
+            $txt = "Hola,\n\nLa orden de compra {$p['NumeroOC']} quedó validada: los datos están correctamente ingresados en ObraSync y ya puede prepararla.\n\n"
+                . ($obra !== '' ? "Obra: {$obra}\n" : '')
+                . ($ventana ? "Ventana de entrega: {$ventana}\n" : '')
+                . "\nQué debe hacer:\n1. Revisar el stock y confirmar la preparación.\n2. Ir actualizando el estado de la orden (en revisión, en preparación, empacado, listo para retiro).\n\n";
+            $txt .= $url !== null
+                ? "Actualice el estado desde su celular, sin contraseña (el enlace vale " . (int) $this->cfg['enlace_horas'] . " h):\n{$url}\n"
+                : "Actualice el estado ingresando a ObraSync, en la pantalla Pedidos. Si aún no tiene acceso, solicítelo a quien le envió la orden.\n";
+            (new MensajeriaService())->enviar(
+                (int) $p['IdProveedor'], 'EMAIL', $txt . "\nGracias.",
+                "Orden de compra {$p['NumeroOC']} validada: actualice su estado", null, 'AGENTE', null, 'SISTEMA'
+            );
+        } catch (\Throwable $e) {
+            Logger::warning('No se pudo enviar el correo al proveedor tras la validación', ['pedido' => $p['IdOrdenCompra'], 'error' => $e->getMessage()]);
         }
     }
 
@@ -1286,8 +1321,10 @@ class PedidosService
             $eta = self::dt($p['FechaEstimadaEntrega']);
             $limpio = fn(string $s) => mb_substr(preg_replace('/[^\p{L}\p{N} ._\-\/]/u', '', $s) ?? '', 0, 60);
             $lineas[] = sprintf(
-                '- %s | obra: %s | estado: %s | ventana hasta: %s | ETA: %s | situación: %s',
+                '- %s | obra: %s | estado: %s | validada (aprobada): %s | ventana hasta: %s | ETA: %s | situación: %s',
                 $limpio($p['NumeroOC']), $limpio((string) $p['ObraNombre']), self::etiquetaEstado($p['EstadoActual']),
+                // Dato explícito: los modelos pequeños confunden "empacado" o "listo para retiro" con "pendiente de aprobación"
+                in_array($p['EstadoActual'], ['PENDIENTE_APROBACION', 'RECHAZADA', 'DEVUELTA_EMISOR'], true) ? 'no' : 'sí',
                 $hasta ? self::fechaCorta($hasta) : 's/d', $eta ? self::fechaCorta($eta) : 'sin informar',
                 ['OK' => 'sin alertas', 'EN_RIESGO' => 'en riesgo', 'ATRASADO' => 'atrasado'][$r['nivel']]
             );

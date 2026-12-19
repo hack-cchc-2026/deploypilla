@@ -145,6 +145,14 @@ El sistema DEBE indicar para cada pedido a qué rol le corresponde actuar, DEBE 
 - **CUANDO** el Aprobador la aprueba
 - **ENTONCES** el proveedor ve un aviso en su chat y la OC queda pendiente de su acción
 
+#### Scenario: Correo al proveedor tras la validación
+- **DADO** una OC pendiente de aprobación
+- **CUANDO** el Aprobador la aprueba
+- **ENTONCES** el proveedor recibe además un correo que le indica que revise el stock y vaya actualizando el estado de la orden, con el enlace de un toque si tiene cuenta, o con la indicación de solicitar acceso si no la tiene
+
+#### Nota: sentido de la aprobación
+En este sistema la "aprobación" es una **validación de que la orden quedó bien ingresada**; no es una autorización de compra. Los nombres de estado y rol se mantienen por compatibilidad.
+
 ### Requirement: Indicadores por proveedor y por obra
 El sistema DEBE calcular desde el registro de eventos, respetando la visibilidad del usuario, el porcentaje de entregas dentro de la ventana, el porcentaje de recepciones con diferencias, las reprogramaciones, las incidencias y los días medios de resolución de disputas, por proveedor y por obra.
 
