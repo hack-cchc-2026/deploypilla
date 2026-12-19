@@ -118,3 +118,11 @@ El sistema DEBE permitir, por conversación, corregir una orden de su emisor que
 - **DADO** una orden pendiente de aprobación
 - **CUANDO** la persona pide ingresarla o modificarla
 - **ENTONCES** el agente explica que solo se corrigen las que están en borrador o devueltas
+
+### Requirement: Reporte de retrasos y riesgos por el agente
+El orquestador DEBE avisar al abrir la conversación cuántas órdenes están atrasadas o en riesgo, y DEBE responder consultas de retrasos y riesgos (incluida la falta de respuesta del seguimiento) con cada orden, su motivo y qué conviene hacer según a quién le toca actuar, usando solo datos del sistema y respetando la visibilidad del usuario.
+
+#### Scenario: Consulta de riesgos
+- **DADO** una orden en ruta sin respuesta del seguimiento y otra sin despacho
+- **CUANDO** la persona pregunta "¿qué riesgos hay?" o "¿alguna sin respuesta del seguimiento?"
+- **ENTONCES** el agente lista las órdenes con su motivo y una acción sugerida (la segunda pregunta muestra solo las que no responden)

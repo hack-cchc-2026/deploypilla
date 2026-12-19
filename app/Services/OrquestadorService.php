@@ -249,7 +249,7 @@ class OrquestadorService
             'vozModelo'    => (new VozService())->habilitado(),
             'borrador'     => $this->resumenBorrador($r['estado'], $ev),
             'pendiente'    => $this->pendienteVista($r['estado']),
-            'saludo'       => 'Hola. Puedo ingresar una orden de compra, corregir y reenviar una devuelta por el aprobador, registrar un proveedor si no existe, y decirle en qué estado está cualquier orden y a qué proveedor está asignada. ¿Qué necesita?',
+            'saludo'       => $this->avisoRiesgos($r['ctx']) . 'Hola. Puedo ingresar una orden de compra, corregir y reenviar una devuelta por el aprobador, registrar un proveedor si no existe, y decirle en qué estado está cualquier orden y a qué proveedor está asignada. ¿Qué necesita?',
         ];
     }
 
@@ -330,6 +330,9 @@ class OrquestadorService
             case 'consultar_obra':
                 $nombre = $ref !== '' ? $ref : (string) ($oc['obra'] ?? '');
                 return $this->responder($r, $estado, 'consulta', $this->consultarObra($nombre !== '' ? $nombre : (string) ($estado['oc']['obra'] ?? '')));
+
+            case 'reporte_riesgos':
+                return $this->responder($r, $estado, 'consulta', $this->reporteRiesgos($ctx, $texto));
 
             case 'listar_ordenes':
                 $nombre = $ref !== '' ? $ref : (string) ($oc['proveedor'] ?? $prov['organizacion'] ?? '');
@@ -449,13 +452,13 @@ Obras existentes: {$obrasJson}
 Proveedores existentes: {$provsJson}
 
 Formato exacto de la respuesta:
-{"intencion": "crear_oc" | "modificar_oc" | "crear_proveedor" | "consultar_oc" | "consultar_proveedor" | "consultar_obra" | "listar_ordenes" | "enviar_aprobacion" | "confirmar" | "cancelar" | "otra",
+{"intencion": "crear_oc" | "modificar_oc" | "crear_proveedor" | "consultar_oc" | "consultar_proveedor" | "consultar_obra" | "reporte_riesgos" | "listar_ordenes" | "enviar_aprobacion" | "confirmar" | "cancelar" | "otra",
  "oc": {"numeroOC": string|null, "obra": string|null, "proveedor": string|null, "ventanaDesde": "AAAA-MM-DDTHH:MM"|null, "ventanaHasta": "AAAA-MM-DDTHH:MM"|null, "responsableRecepcion": string|null, "plazoPagoDias": número|null, "observaciones": string|null, "items": [{"sku": string|null, "descripcion": string, "cantidad": número}]},
  "proveedor": {"organizacion": string|null, "nombre": string|null, "email": string|null, "telefono": string|null, "rubro": string|null, "rut": string|null, "condicionPagoDias": número|null, "plazoEntregaDias": número|null},
  "referencia": string|null}
 
 Reglas:
-- intencion: "crear_oc" si quiere ingresar, crear o continuar armando una orden de compra (también si responde con datos que la orden necesitaba: la obra, el proveedor, fechas, cantidades, plazo, responsable). "crear_proveedor" si quiere registrar o dar de alta un proveedor. "consultar_oc" si pregunta por el estado de una orden o si está asignada a un proveedor. "consultar_proveedor" si pregunta si existe un proveedor o por sus datos. "modificar_oc" si quiere corregir, editar, cambiar, iterar o reenviar una orden que YA EXISTE (el número va en "referencia" y SOLO los cambios en "oc"; típico de una orden devuelta por el aprobador). "consultar_obra" si pregunta por una obra, sus horarios de recepción o cuándo se puede entregar en ella (el nombre va en "referencia"). "listar_ordenes" si pide ver las órdenes de un proveedor o las que están activas o atrasadas. "enviar_aprobacion" si pide mandar o reenviar una orden a aprobación tal como está. Si al pedir reenviarla también dice qué cambiar (fechas, cantidades, quién recibe…), usa "modificar_oc" con esos cambios en "oc". "confirmar"/"cancelar" si responde sí o no a una confirmación. "otra" si no corresponde.
+- intencion: "crear_oc" si quiere ingresar, crear o continuar armando una orden de compra (también si responde con datos que la orden necesitaba: la obra, el proveedor, fechas, cantidades, plazo, responsable). "crear_proveedor" si quiere registrar o dar de alta un proveedor. "consultar_oc" si pregunta por el estado de una orden o si está asignada a un proveedor. "consultar_proveedor" si pregunta si existe un proveedor o por sus datos. "modificar_oc" si quiere corregir, editar, cambiar, iterar o reenviar una orden que YA EXISTE (el número va en "referencia" y SOLO los cambios en "oc"; típico de una orden devuelta por el aprobador). "reporte_riesgos" si pregunta por retrasos, atrasos, riesgos, órdenes en problemas, qué puede llegar tarde o qué órdenes no tienen respuesta del seguimiento. "consultar_obra" si pregunta por una obra, sus horarios de recepción o cuándo se puede entregar en ella (el nombre va en "referencia"). "listar_ordenes" si pide ver las órdenes de un proveedor o las que están activas o atrasadas. "enviar_aprobacion" si pide mandar o reenviar una orden a aprobación tal como está. Si al pedir reenviarla también dice qué cambiar (fechas, cantidades, quién recibe…), usa "modificar_oc" con esos cambios en "oc". "confirmar"/"cancelar" si responde sí o no a una confirmación. "otra" si no corresponde.
 - Devuelve en "oc" y "proveedor" SOLO lo que dice este mensaje; no repitas lo que ya está en el borrador. Lo que no se menciona va en null (items en []).
 - obra: el lugar de destino de la entrega ("en la obra Torre Norte", "para la obra X"). proveedor: la empresa a la que se le compra ("para Constructora Andes", "al proveedor X", "a Ferretería Sur"). No los confundas. Usa el nombre tal como lo dice la persona; si coincide con uno existente, escríbelo igual que en la lista.
 - ventanaDesde/ventanaHasta: la ventana de entrega. Calcula la fecha exacta desde la fecha actual ("mañana entre las 9 y las 13" son dos fechas de mañana). Hora de Chile, sin zona.
@@ -1352,6 +1355,84 @@ TXT;
         }
         $activas = (new \App\Models\ObrasModel())->ordenesActivas((int) $o['IdObra']);
         return $t . ($activas > 0 ? " Tiene {$activas} orden(es) en curso." : ' No tiene órdenes en curso.');
+    }
+
+    /** Lo que se hace ante cada tipo de alerta (el agente lo sugiere; no actúa solo). */
+    private const ACCION_ALERTA = [
+        'ATRASADO'        => 'avisar a la obra y acordar una nueva fecha con el proveedor',
+        'ETA_VENCIDA'     => 'preguntar al transportista dónde está el pedido',
+        'ETA_FUERA'       => 'reprogramar la ventana o pedir ajustar la llegada',
+        'SIN_DESPACHO'    => 'pedir al proveedor que despache',
+        'SIN_SEGUIMIENTO' => 'contactar al proveedor o al transportista para saber dónde va',
+        'SIN_ETA'         => 'pedir la hora estimada de llegada',
+        'INACTIVIDAD'     => 'consultar a quien le toca actuar',
+        'DISPUTA_LARGA'   => 'escalar la disputa para resolverla',
+    ];
+
+    /** Órdenes activas en riesgo o atrasadas, las más graves primero. */
+    private function ordenesCriticas(array $ctx): array
+    {
+        $l = $this->pedidos->listar($ctx, ['activos' => true]);
+        $c = array_values(array_filter($l['pedidos'], fn($x) => $x['riesgo'] !== 'OK'));
+        usort($c, fn($a, $b) => ($b['riesgo'] === 'ATRASADO') <=> ($a['riesgo'] === 'ATRASADO'));
+        return ['criticas' => $c, 'activos' => (int) $l['resumen']['activos']];
+    }
+
+    /** Frase corta para el saludo: se avisa solo, sin que la persona pregunte. */
+    private function avisoRiesgos(array $ctx): string
+    {
+        try {
+            $c = $this->ordenesCriticas($ctx)['criticas'];
+        } catch (\Throwable) {
+            return '';
+        }
+        if (!$c) {
+            return '';
+        }
+        $atr = count(array_filter($c, fn($x) => $x['riesgo'] === 'ATRASADO'));
+        $rie = count($c) - $atr;
+        $partes = array_filter([$atr ? "{$atr} orden(es) atrasada(s)" : null, $rie ? "{$rie} en riesgo" : null]);
+        return 'Atención: hay ' . implode(' y ', $partes) . ' (' . implode(', ', array_map(fn($x) => $x['numeroOC'], array_slice($c, 0, 3))) . (count($c) > 3 ? '…' : '')
+            . '). Pregúnteme «¿qué riesgos hay?» para el detalle. ';
+    }
+
+    /** Reporte de retrasos y riesgos (incluye las que no tienen respuesta del seguimiento), con qué hacer en cada una. */
+    private function reporteRiesgos(array $ctx, string $pregunta = ''): string
+    {
+        $d = $this->ordenesCriticas($ctx);
+        $c = $d['criticas'];
+        // Si pregunta por el seguimiento, se muestran solo las que no responden
+        if (preg_match('/seguimiento|tracking|track|sin respuesta|sin novedad|no responde/iu', $pregunta)) {
+            $sin = array_values(array_filter($c, fn($x) => array_filter($x['alertas'], fn($a) => in_array($a['tipo'], ['SIN_SEGUIMIENTO', 'SIN_ETA', 'INACTIVIDAD', 'ETA_VENCIDA'], true))));
+            if (!$sin) {
+                return 'Ninguna orden está sin respuesta del seguimiento ahora. ' . ($c ? 'Hay otras ' . count($c) . ' en riesgo o atrasadas: pregúnteme «¿qué riesgos hay?».' : 'Todo va dentro de plazo.');
+            }
+            $c = $sin;
+        }
+        if (!$c) {
+            return "No hay órdenes atrasadas ni en riesgo: las {$d['activos']} orden(es) activa(s) van dentro de plazo.";
+        }
+        $atr = count(array_filter($c, fn($x) => $x['riesgo'] === 'ATRASADO'));
+        $t = "Hay {$atr} orden(es) atrasada(s) y " . (count($c) - $atr) . ' en riesgo, de ' . $d['activos'] . ' activa(s).';
+        foreach (array_slice($c, 0, 6) as $x) {
+            $prov = $x['proveedor']['organizacion'] ?: $x['proveedor']['nombre'];
+            $msgs = implode(' ', array_map(fn($a) => rtrim($a['mensaje'], '.') . '.', array_slice($x['alertas'], 0, 2)));
+            $tipo = $x['alertas'][0]['tipo'] ?? '';
+            $acc = self::ACCION_ALERTA[$tipo] ?? null;
+            // Sin despacho o inactividad: depende de a quién le toca actuar ahora
+            if (in_array($tipo, ['SIN_DESPACHO', 'INACTIVIDAD'], true) && !empty($x['siguienteActor'])) {
+                $acc = [
+                    'APROBADOR' => 'pedir al aprobador que la revise', 'EMISOR' => 'corregirla y reenviarla a aprobación',
+                    'BODEGA_ORIGEN' => 'pedir al proveedor que despache', 'REPARTIDOR' => 'consultar al transportista',
+                    'RECEPCIONISTA' => 'avisar al recepcionista de la obra',
+                ][$x['siguienteActor'][0]] ?? $acc;
+            }
+            $t .= ' ' . $x['numeroOC'] . ' (' . $prov . ', obra ' . $x['obra']['nombre'] . '): ' . $msgs . ($acc ? " Conviene {$acc}." : '');
+        }
+        if (count($c) > 6) {
+            $t .= ' Y ' . (count($c) - 6) . ' más: véalas en Pedidos.';
+        }
+        return $t;
     }
 
     private function listarOrdenes(array $ctx, string $proveedor): string

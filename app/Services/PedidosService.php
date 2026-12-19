@@ -331,13 +331,30 @@ class PedidosService
                     'mensaje' => $texto . ' y el pedido aún está en "' . self::etiquetaEstado($estado) . '".'];
             }
         }
+        // Seguimiento: un pedido que viaja y no responde es un riesgo antes de que venza la ventana
+        $viaja = $enRuta || $estado === 'ENTREGADO_A_TRANSPORTISTA';
+        if ($viaja && $ultimo) {
+            $silencio = (int) ($cfg['seguimiento_silencio_horas'] ?? 3);
+            $h = (int) floor(($ahora->getTimestamp() - $ultimo->getTimestamp()) / 3600);
+            if ($silencio > 0 && $h >= $silencio) {
+                $alertas[] = ['tipo' => 'SIN_SEGUIMIENTO', 'nivel' => 'EN_RIESGO',
+                    'mensaje' => "Sin respuesta del seguimiento hace {$h} h: el pedido está en \"" . self::etiquetaEstado($estado) . '" y nadie ha informado su posición ni su llegada.'];
+            }
+        }
+        if ($enRuta && !$eta && $desde && $hasta && $ahora <= $hasta) {
+            $limite = $desde->modify('-' . (int) ($cfg['aviso_sin_eta_horas'] ?? 4) . ' hours');
+            if ($ahora >= $limite) {
+                $alertas[] = ['tipo' => 'SIN_ETA', 'nivel' => 'EN_RIESGO',
+                    'mensaje' => 'El pedido va en ruta pero no hay hora estimada de llegada y ' . ($ahora < $desde ? 'la ventana de entrega comienza pronto (' . self::fechaCorta($desde) . ').' : 'la ventana de entrega ya comenzó.')];
+            }
+        }
         if ($estado === 'EN_DISPUTA_O_REPOSICION' && $ultimo) {
             $dias = (int) floor(($ahora->getTimestamp() - $ultimo->getTimestamp()) / 86400);
             if ($dias >= (int) $cfg['disputa_dias_max']) {
                 $alertas[] = ['tipo' => 'DISPUTA_LARGA', 'nivel' => 'EN_RIESGO',
                     'mensaje' => "La disputa o reposición lleva {$dias} días sin resolverse (objetivo: {$cfg['disputa_dias_max']})."];
             }
-        } elseif ($ultimo) {
+        } elseif ($ultimo && !$viaja) {   // los pedidos que viajan se vigilan con SIN_SEGUIMIENTO (umbral en horas, no en días)
             $umbral = (int) ($cfg['inactividad_horas'][$estado] ?? $cfg['inactividad_horas']['default']);
             $horas = (int) floor(($ahora->getTimestamp() - $ultimo->getTimestamp()) / 3600);
             if ($horas >= $umbral) {
