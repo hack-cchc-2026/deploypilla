@@ -1,3 +1,11 @@
+# Deploypilla
+
+Repositorio del equipo **Deploypilla** en el Hack 2026 CChC (18 al 20 de diciembre de 2026).
+
+**Track:** Agentes para la cadena de valor
+
+---
+
 # ObraSync
 
 ObraSync: plataforma de **trazabilidad de pedidos en obras de construcción** a partir de documentación e instrucciones enviadas desde un dispositivo, procesadas por un orquestador de agentes. Parte del esqueleto SGR Base (login, administración, auditoría y dashboard del sistema); los módulos de negocio se definen en `openspec/`. Conserva lo transversal:
