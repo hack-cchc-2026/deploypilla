@@ -1,0 +1,181 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ObraSync · PILLA</title><link rel="stylesheet" href="public/assets/css/pedidos.css">
+<body style="background:#102f49;margin:0 auto;padding:3vw;max-width:1250px">
+<div style="font:700 22px system-ui;color:white;margin-bottom:20px">ObraSync <span style="color:#67dfcd"> / PILLA</span></div>
+<main></main><script src="public/assets/js/modules/pedidos.js"></script>
+<script>
+const pedidos = [
+  {
+    "orden": "OC-101",
+    "proveedor": "Áridos Sur",
+    "material": "Grava ¾ pulg.",
+    "cantidad": 12,
+    "despachado": 8,
+    "unidad": "m³",
+    "estado": "En ruta",
+    "obra": "Norte",
+    "llegada": "2026-12-19T11:30:00-03:00",
+    "nota": "Acceso por portón norte. Quedan 4 m³ por despachar.",
+    "conductor": "Ana Soto",
+    "patente": "DEMO-00",
+    "guia": "GD-450",
+    "historial": [
+      [
+        "2026-12-18T17:00:00-03:00",
+        "Pedido registrado"
+      ],
+      [
+        "2026-12-19T07:00:00-03:00",
+        "Confirmado"
+      ],
+      [
+        "2026-12-19T08:15:00-03:00",
+        "En ruta"
+      ]
+    ]
+  },
+  {
+    "orden": "OC-102",
+    "proveedor": "Aceros Río",
+    "material": "Barras de acero",
+    "cantidad": 50,
+    "despachado": 0,
+    "unidad": "un",
+    "estado": "Preparando",
+    "obra": "Centro",
+    "llegada": "2026-12-19T14:00:00-03:00",
+    "nota": "Carga en preparación.",
+    "conductor": null,
+    "patente": null,
+    "guia": null,
+    "historial": [
+      [
+        "2026-12-18T17:00:00-03:00",
+        "Pedido registrado"
+      ],
+      [
+        "2026-12-19T07:00:00-03:00",
+        "Confirmado"
+      ],
+      [
+        "2026-12-19T08:15:00-03:00",
+        "Preparando"
+      ]
+    ]
+  },
+  {
+    "orden": "OC-103",
+    "proveedor": "Aceros Río",
+    "material": "Perfiles",
+    "cantidad": 20,
+    "despachado": 20,
+    "unidad": "un",
+    "estado": "Entregado",
+    "obra": "Norte",
+    "llegada": "2026-12-19T09:20:00-03:00",
+    "nota": "Recepción registrada en bodega.",
+    "conductor": "Luis Díaz",
+    "patente": "DEMO-02",
+    "guia": "GD-452",
+    "historial": [
+      [
+        "2026-12-18T17:00:00-03:00",
+        "Pedido registrado"
+      ],
+      [
+        "2026-12-19T07:00:00-03:00",
+        "Confirmado"
+      ],
+      [
+        "2026-12-19T08:15:00-03:00",
+        "En ruta"
+      ],
+      [
+        "2026-12-19T09:20:00-03:00",
+        "Entregado"
+      ]
+    ]
+  },
+  {
+    "orden": "OC-104",
+    "proveedor": "Hormigones Valle",
+    "material": "Hormigón H30",
+    "cantidad": 30,
+    "despachado": 0,
+    "unidad": "m³",
+    "estado": "Atrasado",
+    "obra": "Sur",
+    "llegada": "2026-12-19T09:00:00-03:00",
+    "nota": "Demora en planta. Nueva hora pendiente.",
+    "conductor": null,
+    "patente": null,
+    "guia": null,
+    "historial": [
+      [
+        "2026-12-18T17:00:00-03:00",
+        "Pedido registrado"
+      ],
+      [
+        "2026-12-19T07:00:00-03:00",
+        "Confirmado"
+      ],
+      [
+        "2026-12-19T08:15:00-03:00",
+        "Atrasado"
+      ]
+    ]
+  },
+  {
+    "orden": "OC-105",
+    "proveedor": "Áridos Sur",
+    "material": "Arena fina",
+    "cantidad": 18,
+    "despachado": 0,
+    "unidad": "m³",
+    "estado": "Por confirmar",
+    "obra": "Centro",
+    "llegada": null,
+    "nota": "",
+    "conductor": null,
+    "patente": null,
+    "guia": null,
+    "historial": [
+      [
+        "2026-12-18T17:00:00-03:00",
+        "Pedido registrado"
+      ]
+    ]
+  },
+  {
+    "orden": "OC-106",
+    "proveedor": "Maderas Costa",
+    "material": "Tableros OSB",
+    "cantidad": 80,
+    "despachado": 80,
+    "unidad": "un",
+    "estado": "En ruta",
+    "obra": "Sur",
+    "llegada": "2026-12-19T13:45:00-03:00",
+    "nota": "Descargar en sector B.",
+    "conductor": "José Ríos",
+    "patente": "DEMO-05",
+    "guia": "GD-455",
+    "historial": [
+      [
+        "2026-12-18T17:00:00-03:00",
+        "Pedido registrado"
+      ],
+      [
+        "2026-12-19T07:00:00-03:00",
+        "Confirmado"
+      ],
+      [
+        "2026-12-19T08:15:00-03:00",
+        "En ruta"
+      ]
+    ]
+  }
+]
+;
+SGR_Pedidos.montar(document.querySelector('main'),'pedidos',async()=>({empresa:'PILLA',demo:true,pedidos}));
+</script></body></html>

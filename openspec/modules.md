@@ -11,5 +11,7 @@ Todo requerimiento, diseño y tarea se asigna a uno de estos módulos. Si el mó
 | `admin-modulos` | Gestor de Módulos | `/admin/modulos` | `sis` | Implementado | [spec](specs/admin-modulos/spec.md) |
 | `auditoria` | Auditoría | `/auditoria` | `sis` | Implementado | [spec](specs/auditoria/spec.md) |
 | `mensajeria` | Mensajería (correo y Telegram) | `/mensajeria`, `/api/mensajeria/*` | `prc` | Implementado | [spec](specs/mensajeria/spec.md) |
+| `pedidos` | Mis pedidos | `/pedidos` | `prc` | Implementado | [spec](specs/pedidos/spec.md) |
+| `proveedores` | Proveedores | `/proveedores` | `prc` | Implementado | [spec](specs/proveedores/spec.md) |
 
 Estados: `Propuesto` → `En desarrollo` → `Implementado` → `Obsoleto`.

@@ -118,6 +118,10 @@ class Router
         $this->addRoute('POST', '/api/admin/roles/usuarios', 'App\\Controllers\\RolesController', 'assignUser');
         $this->addRoute('DELETE', '/api/admin/roles/usuarios', 'App\\Controllers\\RolesController', 'removeUser');
 
+        $this->addRoute('GET', '/api/pedidos', 'App\\Controllers\\PedidosController', 'listar');
+        $this->addRoute('POST', '/api/pedidos/consultar', 'App\\Controllers\\PedidosController', 'consultar');
+        $this->addRoute('GET', '/api/proveedores', 'App\\Controllers\\PedidosController', 'listar');
+
         // Mensajería (correo y Telegram). Las subrutas heredan el permiso del módulo /mensajeria
         // por prefijo (RBACMiddleware); ninguna es pública ni auth-only.
         $this->addRoute('GET', '/api/mensajeria/estado', 'App\\Controllers\\MensajeriaController', 'estado');

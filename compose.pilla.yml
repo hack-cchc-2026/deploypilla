@@ -1,0 +1,31 @@
+name: deploypilla-piloto
+services:
+  app:
+    image: ${PILLA_IMAGE:-sgr_base_php:latest}
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    ports: ["127.0.0.1:8082:80"]
+    volumes: [".:/var/www/html"]
+    environment:
+      DB_HOST: db
+      DB_NAME: sgr_base_db
+      DB_USER: sa
+      DB_PASSWORD: ${DB_PASSWORD:?}
+      TOKEN_SECRET: ${TOKEN_SECRET:?}
+      APP_ENV: development
+      APP_DEBUG: "false"
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:1.7b}
+    depends_on: [db]
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${DB_PASSWORD:?}
+      TZ: America/Santiago
+    volumes: ["datos:/var/opt/mssql"]
+volumes:
+  datos:
+

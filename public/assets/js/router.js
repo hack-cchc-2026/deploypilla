@@ -16,6 +16,8 @@ const SGR_Router = {
         '/admin/roles': () => SGR_Roles.init(),
         '/dashboard': () => SGR_Router.loadDashboard(),
         '/auditoria': () => SGR_Auditoria.init(),
+        '/pedidos': () => SGR_Pedidos.init('pedidos'),
+        '/proveedores': () => SGR_Pedidos.init('proveedores'),
         '/mensajeria': () => SGR_Mensajeria.init(),
     },
 
@@ -25,6 +27,8 @@ const SGR_Router = {
         '/admin/usuarios': '/assets/js/modules/usuarios.js',
         '/admin/roles': '/assets/js/modules/roles.js',
         '/auditoria': '/assets/js/modules/auditoria.js',
+        '/pedidos': '/assets/js/modules/pedidos.js',
+        '/proveedores': '/assets/js/modules/pedidos.js',
         '/mensajeria': '/assets/js/modules/mensajeria.js',
     },
 
