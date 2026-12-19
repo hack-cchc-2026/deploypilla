@@ -27,7 +27,8 @@
     <!-- Sidebar / Navegación -->
     <aside id="sidebar" class="sidebar" role="navigation" aria-label="Menú principal">
         <div class="sidebar-header">
-            <h1 class="sidebar-logo">ObraSync</h1>
+            <img src="/assets/img/logo-obrasync.svg" alt="" class="sidebar-logo-img" width="32" height="32">
+            <h1 class="sidebar-logo">Obra<span>Sync</span></h1>
             <span class="sidebar-version">v1.0</span>
         </div>
         <nav id="nav-menu" class="sidebar-nav">

@@ -142,9 +142,12 @@ const SGR = {
                 <div class="login-brand">
                     <div class="login-brand-inner">
                         <div class="login-logo-badge">
-                            <img src="/assets/img/logo-sgrs.svg" alt="Logo ObraSync" class="login-logo-img">
+                            <img src="/assets/img/logo-obrasync.svg" alt="" class="login-logo-img">
+                            <div class="login-logo-text">
+                                <h1 class="login-brand-title">Obra<span>Sync</span></h1>
+                                <p class="login-logo-tagline">obra y proveedor, sincronizados</p>
+                            </div>
                         </div>
-                        <h1 class="login-brand-title">ObraSync</h1>
                         <p class="login-brand-slogan">Gestión inteligente que evoluciona contigo</p>
                         <p class="login-brand-sub">Plataforma interna de seguridad, control de acceso y procesos.</p>
                         <ul class="login-features">
@@ -158,8 +161,8 @@ const SGR = {
                 <div class="login-panel">
                     <div class="login-card">
                         <div class="login-logo-sm">
-                            <img src="/assets/img/sgr-logo.png" alt="Logo ObraSync" class="login-logo-sm-img">
-                            <span>ObraSync</span>
+                            <img src="/assets/img/logo-obrasync-claro.svg" alt="Logo ObraSync" class="login-logo-sm-img">
+                            <span>Obra<b>Sync</b></span>
                         </div>
                         <h2>Iniciar sesión</h2>
                         <p class="login-subtitle">Ingresa tus credenciales para continuar</p>
@@ -276,9 +279,12 @@ const SGR = {
                 <div class="login-brand">
                     <div class="login-brand-inner">
                         <div class="login-logo-badge">
-                            <img src="/assets/img/logo-sgrs.svg" alt="Logo ObraSync" class="login-logo-img">
+                            <img src="/assets/img/logo-obrasync.svg" alt="" class="login-logo-img">
+                            <div class="login-logo-text">
+                                <h1 class="login-brand-title">Obra<span>Sync</span></h1>
+                                <p class="login-logo-tagline">obra y proveedor, sincronizados</p>
+                            </div>
                         </div>
-                        <h1 class="login-brand-title">ObraSync</h1>
                         <p class="login-brand-slogan">Gestión inteligente que evoluciona contigo</p>
                         <p class="login-brand-sub">Plataforma interna de seguridad, control de acceso y procesos.</p>
                         <ul class="login-features">
@@ -292,8 +298,8 @@ const SGR = {
                 <div class="login-panel">
                     <div class="login-card">
                         <div class="login-logo-sm">
-                            <img src="/assets/img/sgr-logo.png" alt="Logo ObraSync" class="login-logo-sm-img">
-                            <span>ObraSync</span>
+                            <img src="/assets/img/logo-obrasync-claro.svg" alt="Logo ObraSync" class="login-logo-sm-img">
+                            <span>Obra<b>Sync</b></span>
                         </div>
                         <h2>Cambiar contraseña</h2>
                         <p class="login-subtitle">Un administrador restableció tu contraseña. Elegí una nueva para continuar.</p>
