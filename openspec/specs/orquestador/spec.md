@@ -126,3 +126,11 @@ El orquestador DEBE avisar al abrir la conversación cuántas órdenes están at
 - **DADO** una orden en ruta sin respuesta del seguimiento y otra sin despacho
 - **CUANDO** la persona pregunta "¿qué riesgos hay?" o "¿alguna sin respuesta del seguimiento?"
 - **ENTONCES** el agente lista las órdenes con su motivo y una acción sugerida (la segunda pregunta muestra solo las que no responden)
+
+### Requirement: Voz robusta en celulares
+La transcripción de lo que dice la persona DEBE poder usar un modelo propio (`LLM_STT_MODEL`) con respaldo automático al modelo de voz, DEBE recibir como contexto los nombres de obras y proveedores y DEBE devolver solo el texto dicho. El cliente de voz DEBE adaptar su detección de habla al ruido del lugar, tolerar pausas de hasta 2 s dentro de una frase, descartar ruidos breves, normalizar el volumen antes de enviar y esperar un instante tras la voz del agente antes de escuchar.
+
+#### Scenario: Voz baja con ruido y una pausa
+- **DADO** una persona que habla bajo, con ruido de fondo, y hace una pausa de 1,6 s a mitad de frase
+- **CUANDO** usa el micrófono del orquestador
+- **ENTONCES** la frase llega completa en un solo turno, con los nombres de la obra y del proveedor bien escritos

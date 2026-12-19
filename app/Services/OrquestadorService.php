@@ -393,6 +393,19 @@ class OrquestadorService
         }
     }
 
+    /** Nombres de obras y proveedores para que la transcripción los escriba bien. */
+    private function contextoDeVoz(): string
+    {
+        $n = [];
+        foreach (array_slice($this->model->nombresObras(), 0, 25) as $o) {
+            $n[] = $o['Nombre'];
+        }
+        foreach (array_slice($this->model->contactos(), 0, 25) as $c) {
+            $n[] = $c['Organizacion'] ?: $c['Nombre'];
+        }
+        return implode(', ', array_unique(array_filter($n)));
+    }
+
     public function escuchar(string $token, string $audio): array
     {
         $this->resolver($token);
@@ -401,7 +414,7 @@ class OrquestadorService
             throw new PedidosException('La voz del asistente no está configurada.', 409);
         }
         try {
-            return ['texto' => $voz->transcribir($audio)];
+            return ['texto' => $voz->transcribir($audio, $this->contextoDeVoz())];
         } catch (MensajeriaException $e) {
             throw new PedidosException($e->getMessage(), $e->codigoHttp() >= 500 ? 503 : 422);
         }

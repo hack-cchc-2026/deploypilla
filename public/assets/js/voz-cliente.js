@@ -44,7 +44,8 @@ const ObraVoz = {
             if (V.TTS) speechSynthesis.cancel();
         }
 
-        function seguir() { if (s.voz) escuchar(); }
+        // Pequeña espera antes de escuchar: el parlante del celular todavía "suena" un instante y el micrófono lo captaría
+        function seguir() { if (s.voz) setTimeout(() => { if (s.voz) escuchar(); }, 450); }
 
         function hablarNavegador(texto) {
             if (!V.TTS) { seguir(); return; }
@@ -105,7 +106,10 @@ const ObraVoz = {
             if (s.escuchando) { if (s.detener) s.detener(); return; }
             parar();
             let stream;
-            try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+            try {
+                // Cancelación de eco, reducción de ruido y control de volumen del propio celular
+                stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+            }
             catch { o.onError && o.onError('Permita el uso del micrófono para hablar, o escriba su mensaje.'); estado(''); return; }
 
             const trozos = [];
@@ -114,21 +118,36 @@ const ObraVoz = {
             const an = ac.createAnalyser();
             an.fftSize = 1024;
             ac.createMediaStreamSource(stream).connect(an);
-            const muestra = new Uint8Array(an.fftSize);
-            let hablo = false, silencio = 0;
+            const muestra = new Float32Array(an.fftSize);
+            const nivelActual = () => {
+                an.getFloatTimeDomainData(muestra);
+                let acum = 0;
+                for (const v of muestra) acum += v * v;
+                return Math.sqrt(acum / muestra.length);
+            };
+            // Umbral que se adapta al ruido del lugar: los primeros 0,5 s miden el ruido de fondo; se habla cuando se supera ~2,5 veces ese nivel.
+            // Termina tras 2 s de silencio (las pausas normales al pensar no cortan la frase) y descarta ruidos sueltos de menos de 0,25 s.
+            let ruido = 1, hablo = false, silencio = 0, vozMs = 0;
             const inicio = Date.now();
+            const PASO = 80;
             s.escuchando = true;
-            estado('🎙 Escuchando… hable ahora');
 
             const detener = () => { if (mr.state !== 'inactive') mr.stop(); };
             s.detener = detener;
             const reloj = setInterval(() => {
-                an.getByteTimeDomainData(muestra);
-                let max = 0;
-                for (const v of muestra) max = Math.max(max, Math.abs(v - 128));
-                if (max > 14) { hablo = true; silencio = 0; } else if (hablo) { silencio += 100; }
-                if ((hablo && silencio >= 1400) || Date.now() - inicio > 20000 || (!hablo && Date.now() - inicio > 8000)) detener();
-            }, 100);
+                const t = Date.now() - inicio;
+                const nivel = nivelActual();
+                if (t < 500) { ruido = Math.min(ruido, Math.max(nivel, 0.002)); return; }
+                const umbral = Math.max(0.012, Math.min(ruido, 0.05) * 2.5);
+                if (nivel > umbral) {
+                    vozMs += PASO; silencio = 0;
+                    if (!hablo && vozMs >= 250) { hablo = true; estado('🎙 Le escucho… siga hablando'); }
+                } else {
+                    if (hablo) silencio += PASO;
+                    else { vozMs = 0; ruido = ruido * 0.95 + Math.max(nivel, 0.002) * 0.05; }
+                }
+                if ((hablo && silencio >= 2000) || t > 25000 || (!hablo && t > 9000)) detener();
+            }, PASO);
 
             mr.ondataavailable = (e) => { if (e.data.size) trozos.push(e.data); };
             mr.onstop = async () => {
@@ -152,6 +171,7 @@ const ObraVoz = {
                 }
             };
             mr.start();
+            estado('🎙 Escuchando… hable ahora');
         }
 
         async function aWav16k(blob) {
@@ -165,6 +185,13 @@ const ObraVoz = {
             src.connect(off.destination);
             src.start();
             const pcm = (await off.startRendering()).getChannelData(0);
+            // Voz baja o micrófono lejano: se sube el volumen (hasta 10 veces) para que el pico quede cerca del máximo
+            let pico = 0;
+            for (let i = 0; i < pcm.length; i++) pico = Math.max(pico, Math.abs(pcm[i]));
+            if (pico > 0.003 && pico < 0.7) {
+                const g = Math.min(10, 0.9 / pico);
+                for (let i = 0; i < pcm.length; i++) pcm[i] *= g;
+            }
             const wav = new DataView(new ArrayBuffer(44 + pcm.length * 2));
             const txt = (p, t) => { for (let i = 0; i < t.length; i++) wav.setUint8(p + i, t.charCodeAt(i)); };
             txt(0, 'RIFF'); wav.setUint32(4, 36 + pcm.length * 2, true); txt(8, 'WAVE'); txt(12, 'fmt ');
