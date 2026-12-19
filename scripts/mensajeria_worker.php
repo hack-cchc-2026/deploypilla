@@ -63,7 +63,7 @@ salida('Worker de mensajería iniciado. Correo: ' . ($canales['EMAIL'] ? 'habili
     . ' · Telegram: ' . ($canales['TELEGRAM'] ? 'habilitado' : 'DESHABILITADO')
     . ' · Agente: ' . ($canales['AGENTE'] ? 'habilitado' : 'DESHABILITADO'));
 if (!$canales['EMAIL'] && !$canales['TELEGRAM'] && !$canales['AGENTE']) {
-    salida('Canales sin configurar (MAIL_*, TELEGRAM_BOT_TOKEN, LLM_*). Solo se evalúan las alertas de pedidos.');
+    salida('Canales sin configurar (MAIL_*, TELEGRAM_BOT_TOKEN, LLM_* o GEMINI_API_KEY / ANTHROPIC_API_KEY). Solo se evalúan las alertas de pedidos.');
 }
 
 do {

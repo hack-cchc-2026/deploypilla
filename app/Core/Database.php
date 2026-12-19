@@ -277,6 +277,7 @@ class Database
             'prc.PedidosTransiciones'       => 'IdPedidoTransicion',
             'prc.PedidosAlertas'            => 'IdPedidoAlerta',
             'prc.PedidosEnlaces'            => 'IdPedidoEnlace',
+            'prc.ConsultasSeguimiento'     => 'IdConsulta',
         ];
 
         return $pkMap[$table] ?? 'id';

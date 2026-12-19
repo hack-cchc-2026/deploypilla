@@ -37,6 +37,8 @@ class Router
         '/api/auth/logout',
         '/api/health',
         '/',
+        // Confirmación de consultas de seguimiento: la autorización es el token de un solo uso
+        '/seguimiento/confirmar',
         // Orquestador por enlace: la credencial es el token del enlace (ver EnlaceController)
         '/api/enlace/estado',
         '/api/enlace/chat',
@@ -135,6 +137,10 @@ class Router
         $this->addRoute('GET', '/api/mensajeria/conversaciones', 'App\\Controllers\\MensajeriaController', 'conversaciones');
         $this->addRoute('PUT', '/api/mensajeria/conversaciones', 'App\\Controllers\\MensajeriaController', 'cambiarAtencion');
         $this->addRoute('GET', '/api/mensajeria/usuarios-portal', 'App\\Controllers\\MensajeriaController', 'usuariosPortal');
+        $this->addRoute('GET', '/api/mensajeria/consultas', 'App\\Controllers\\MensajeriaController', 'consultas');
+        $this->addRoute('POST', '/api/mensajeria/consultas', 'App\\Controllers\\MensajeriaController', 'crearConsulta');
+        $this->addRoute('GET', '/seguimiento/confirmar', 'App\\Controllers\\SeguimientoController', 'formulario');
+        $this->addRoute('POST', '/seguimiento/confirmar', 'App\\Controllers\\SeguimientoController', 'confirmar');
         $this->addRoute('GET', '/api/mensajeria/mensajes', 'App\\Controllers\\MensajeriaController', 'mensajes');
         $this->addRoute('POST', '/api/mensajeria/mensajes', 'App\\Controllers\\MensajeriaController', 'enviar');
 

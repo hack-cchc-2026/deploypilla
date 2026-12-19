@@ -1,5 +1,5 @@
 -- ============================================================
--- 004_pedidos_enlaces.sql — Orquestador por enlace (check / chat / voz) del módulo `pedidos`
+-- 005_pedidos_enlaces.sql — Orquestador por enlace (check / chat / voz) del módulo `pedidos`
 -- Cambio OpenSpec: agregar-orquestador-enlaces
 -- Idempotente. Aplicar con: php scripts/apply_migrations.php  (o sqlcmd -f 65001)
 -- ============================================================

@@ -118,10 +118,10 @@ El sistema DEBE permitir que el personal con permiso PUT tome una conversación 
 - **ENTONCES** el mensaje queda sin respuesta automática del agente
 
 ### Requirement: Agente de IA
-El sistema DEBE responder los mensajes web con un agente de IA solo si hay un modelo configurado por entorno (`LLM_PROVIDER` = `ollama` u `openrouter`, y `LLM_MODEL`; con `openrouter` también `LLM_API_KEY`), usando un único cliente compatible con la API de OpenAI (`/chat/completions`) para que cambiar de Ollama local a OpenRouter solo requiera cambiar variables de entorno. El agente DEBE usar instrucciones fijas, tratar el texto del proveedor como dato no confiable, no tener herramientas nativas ni poder modificar datos, y no acceder a datos de otros proveedores. La clave NO DEBE enviarse al navegador ni escribirse en logs o auditoría.
+El sistema DEBE responder los mensajes web con un agente de IA solo si hay un proveedor y un modelo configurados por entorno: `ollama` u `openrouter` (`LLM_PROVIDER`, `LLM_MODEL`; con `openrouter` también `LLM_API_KEY`) o Gemini/Claude (ver el requisito "Proveedor de IA configurable"). Ollama y OpenRouter usan un único cliente con la API estándar de chat (`/chat/completions`) para que cambiar de Ollama local a OpenRouter solo requiera cambiar variables de entorno. El agente DEBE usar instrucciones fijas, tratar el texto del proveedor como dato no confiable, no tener herramientas nativas ni poder modificar datos, y no acceder a datos de otros proveedores. La clave NO DEBE enviarse al navegador ni escribirse en logs o auditoría.
 
 #### Scenario: Agente sin configurar
-- **DADO** que falta `LLM_PROVIDER` o `LLM_MODEL` (o la clave con `openrouter`)
+- **DADO** que no hay proveedor, modelo o clave configurados (p. ej. falta `LLM_MODEL`, o la clave con `openrouter`)
 - **CUANDO** el proveedor escribe
 - **ENTONCES** el mensaje se guarda, el agente no responde y el chat indica atención por el equipo
 
@@ -152,3 +152,33 @@ El sistema DEBE entregar al agente, como datos del sistema de solo lectura, un r
 - **DADO** un proveedor que pregunta por la OC de otro proveedor
 - **CUANDO** el agente responde
 - **ENTONCES** no dispone de esa información y ofrece derivar al equipo
+
+### Requirement: Consulta de seguimiento por correo
+El sistema SHALL permitir a personal autorizado enviar a un contacto con correo una consulta sobre un pedido, con preguntas elegidas de un catálogo fijo, y recibir la confirmación mediante un enlace de un solo uso sin iniciar sesión.
+
+#### Scenario: Envío
+- **CUANDO** personal con permiso envía una consulta con referencia y al menos una pregunta válida
+- **ENTONCES** se encola un correo HTML con botón de confirmación y queda una consulta PENDIENTE
+
+#### Scenario: Confirmación
+- **CUANDO** el proveedor abre el enlace vigente, responde y confirma
+- **ENTONCES** la consulta pasa a RESPONDIDA y la respuesta aparece como mensaje entrante en el hilo
+
+#### Scenario: Enlace inválido, vencido o ya usado
+- **CUANDO** se abre o confirma un enlace inexistente, vencido o usado
+- **ENTONCES** se muestra un mensaje genérico y no se modifica nada
+
+#### Scenario: Abrir el enlace no confirma
+- **CUANDO** un escáner de correo hace GET al enlace
+- **ENTONCES** no cambia el estado; solo POST registra la respuesta
+
+### Requirement: Proveedor de IA configurable para el agente
+El agente del chat web SHALL poder usar Gemini (capa gratuita) o Claude, elegido por `AGENTE_PROVEEDOR` o, si se omite, por la clave disponible (Gemini primero); si `LLM_PROVIDER` define `ollama` u `openrouter`, ese prevalece. La clave viaja en cabecera, nunca en la URL ni en logs.
+
+#### Scenario: Credencial o modelo inválido
+- **CUANDO** el proveedor rechaza la clave o el modelo no existe
+- **ENTONCES** el error es permanente y la conversación pasa a PERSONA de inmediato
+
+#### Scenario: Límite de cuota
+- **CUANDO** el proveedor responde 429 o 5xx
+- **ENTONCES** se reintenta y, agotados los intentos, pasa a PERSONA con mensaje de cortesía

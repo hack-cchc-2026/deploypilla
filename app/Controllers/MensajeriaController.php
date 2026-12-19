@@ -290,6 +290,62 @@ class MensajeriaController extends BaseController
     }
 
     // ========================================================
+    // CONSULTAS DE SEGUIMIENTO
+    // ========================================================
+
+    /** GET /api/mensajeria/consultas?contacto=ID → catálogo de preguntas y consultas del contacto */
+    public function consultas(): void
+    {
+        $catalogo = $this->service->catalogoPreguntas();
+        $lista = [];
+        $idContacto = $this->idEntero($this->request->getQuery('contacto'));
+        if ($idContacto !== null) {
+            foreach ($this->model->consultasDeContacto($idContacto) as $c) {
+                $estado = $c['Estado'] === 'PENDIENTE' && (int) $c['Vencida'] === 1 ? 'VENCIDA' : $c['Estado'];
+                $lista[] = [
+                    'id'         => (int) $c['IdConsulta'],
+                    'referencia' => $c['Referencia'],
+                    'estado'     => $estado,
+                    'preguntas'  => array_values(array_filter((array) json_decode((string) $c['Preguntas'], true), fn($x) => isset($catalogo[$x]))),
+                    'respuestas' => json_decode((string) ($c['Respuestas'] ?? 'null'), true),
+                    'comentario' => $c['Comentario'],
+                    'fecha'      => $c['FechaCreacion'],
+                    'respondidaEn' => $c['RespondidaEn'],
+                ];
+            }
+        }
+        $this->response->success(['catalogo' => $catalogo, 'consultas' => $lista]);
+    }
+
+    /** POST /api/mensajeria/consultas {idContacto, referencia, preguntas[], nota?} */
+    public function crearConsulta(): void
+    {
+        $data = $this->validateRequired(['idContacto', 'referencia', 'preguntas']);
+        if ($data === null) return;
+        $idContacto = $this->idEntero($data['idContacto']);
+        if ($idContacto === null || !is_array($data['preguntas'])) {
+            $this->response->error('Datos inválidos.', 422);
+            return;
+        }
+        try {
+            $r = $this->service->crearConsultaSeguimiento(
+                $idContacto,
+                (string) $data['referencia'],
+                $data['preguntas'],
+                isset($data['nota']) ? (string) $data['nota'] : null,
+                $this->getUserId(),
+                $this->etiquetaUsuario()
+            );
+            $this->response->success($r, 'Consulta en cola de envío.', 202);
+        } catch (MensajeriaException $e) {
+            $this->response->error($e->getMessage(), $e->codigoHttp());
+        } catch (\Throwable $e) {
+            Logger::exception($e, ['origen' => __METHOD__]);
+            $this->response->internalError('Error al crear la consulta.');
+        }
+    }
+
+    // ========================================================
     // CHAT WEB: TRASPASO Y USUARIOS DEL PORTAL
     // ========================================================
 

@@ -1,7 +1,7 @@
 # Tareas: Orquestador por enlace
 
 ## pedidos
-- [x] pedidos.8 BD: migración `004_pedidos_enlaces.sql` (`prc.PedidosEnlaces`, canales `ENLACE` y `VOZ`) y PK en `Database::resolvePrimaryKey()`
+- [x] pedidos.8 BD: migración `005_pedidos_enlaces.sql` (`prc.PedidosEnlaces`, canales `ENLACE` y `VOZ`) y PK en `Database::resolvePrimaryKey()`
 - [x] pedidos.9 Backend: `EnlacesService` (emisión, validación, modos, chat, acción), `EnlaceController`, rutas públicas `/o/{token}` y `/api/enlace/*` (decididas como públicas), emisión autenticada en `PedidosController`
 - [x] pedidos.10 Asistente: intención consultar/actualizar, pedido único por defecto, alcance a un pedido y a roles operativos
 - [x] pedidos.11 Frontend: página `enlace` (check, chat, voz) sin dependencias y botón "Enlace al celular" en el detalle

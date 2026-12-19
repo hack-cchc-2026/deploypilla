@@ -23,7 +23,7 @@ El informe CChC-Gemines 2026 muestra que el seguimiento vive en correo (93%) y W
 - **Voz con las APIs nativas del navegador** (reconocimiento y síntesis); sin librerías ni servicios externos. Requiere HTTPS o localhost; en navegadores sin soporte queda el chat de texto.
 
 ## Impacto
-- BD: migración `004_pedidos_enlaces.sql` (`prc.PedidosEnlaces`; canales `ENLACE` y `VOZ` en el registro de eventos).
+- BD: migración `005_pedidos_enlaces.sql` (`prc.PedidosEnlaces`; canales `ENLACE` y `VOZ` en el registro de eventos).
 - Backend: `EnlacesService`, `EnlaceController`; rutas públicas `/o/{token}` y `/api/enlace/*`; emisión autenticada `POST /api/pedidos/enlace` y `GET /api/pedidos/enlace/destinatarios`.
 - Frontend: `enlace.js`/`enlace.css` y vista `enlace.php` (sin dependencias); botón "Enlace al celular" en el detalle del pedido.
 - Seguridad/RBAC: **rutas públicas nuevas** (la credencial es el token); la emisión usa el RBAC de `/pedidos`.

@@ -1,14 +1,15 @@
 <?php
 /**
- * ObraSync - Capa de modelo de IA (Ollama local o OpenRouter)
+ * ObraSync - Capa de modelo de IA
  *
- * Cliente mínimo de la API compatible con OpenAI (`POST {base}/chat/completions`) por curl,
- * sin librerías. Ollama (`http://host.docker.internal:11434/v1`) y OpenRouter
- * (`https://openrouter.ai/api/v1`) hablan el mismo contrato, así que cambiar de uno a otro
- * es cambiar variables de entorno (LLM_PROVIDER, LLM_BASE_URL, LLM_MODEL, LLM_API_KEY).
+ * Cliente mínimo por curl, sin librerías. Proveedores:
+ *  - `ollama` y `openrouter`: API estándar de chat (`POST {base}/chat/completions`). Ollama
+ *    (`http://host.docker.internal:11434/v1`) y OpenRouter (`https://openrouter.ai/api/v1`) hablan el
+ *    mismo contrato: cambiar de uno a otro es cambiar variables de entorno (LLM_*).
+ *  - `gemini` (Google AI Studio, tiene capa gratuita) y `anthropic` (Claude), con AGENTE_PROVEEDOR.
  *
  * Reglas:
- *  - La clave (solo OpenRouter) vive únicamente en `.env` y nunca aparece en errores ni logs.
+ *  - La clave vive solo en `.env` y nunca aparece en errores ni logs.
  *  - Las instrucciones son fijas; lo que escribe el proveedor o el usuario viaja siempre como
  *    mensaje de usuario (dato no confiable), nunca dentro de las instrucciones.
  *  - Sin herramientas nativas (los modelos locales pequeños las manejan de forma irregular):
@@ -20,21 +21,34 @@ namespace App\Services;
 
 class AgenteService
 {
+    private const URL_ANTHROPIC = 'https://api.anthropic.com/v1/messages';
+    private const URL_GEMINI    = 'https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent';
+
     private string $proveedor;
-    private string $url;
     private string $clave;
     private string $modelo;
     private int $maxTokens;
     private int $timeout;
+    private string $url;
 
     public function __construct(array $cfg)
     {
-        $this->proveedor = (string) $cfg['proveedor'];
-        $this->url       = rtrim((string) $cfg['base_url'], '/') . '/chat/completions';
+        $this->proveedor = (string) ($cfg['proveedor'] ?? 'anthropic');
         $this->clave     = (string) $cfg['api_key'];
         $this->modelo    = (string) $cfg['modelo'];
         $this->maxTokens = (int) $cfg['max_tokens'];
         $this->timeout   = (int) $cfg['timeout_seg'];
+        $this->url       = (string) ($cfg['url'] ?? match (true) {
+            $this->usaChatEstandar() => rtrim((string) ($cfg['base_url'] ?? ''), '/') . '/chat/completions',
+            $this->proveedor === 'gemini' => sprintf(self::URL_GEMINI, rawurlencode($this->modelo)),
+            default => self::URL_ANTHROPIC,
+        });
+    }
+
+    /** ollama y openrouter usan la API estándar de chat. */
+    private function usaChatEstandar(): bool
+    {
+        return in_array($this->proveedor, ['ollama', 'openrouter'], true);
     }
 
     /**
@@ -72,7 +86,8 @@ TXT;
 
     /**
      * @param array<int, array{role:string, content:string}> $mensajes  historial (cronológico)
-     * @param bool $json pide al modelo una respuesta JSON (modo estructurado)
+     * @param bool $json pide al modelo una respuesta JSON (modo estructurado cuando el proveedor lo ofrece;
+     *                   con los demás, las instrucciones piden JSON y el servidor lo valida igual)
      * @throws MensajeriaException
      */
     public function responder(string $instrucciones, array $mensajes, bool $json = false): string
@@ -82,21 +97,33 @@ TXT;
             throw new MensajeriaException('No hay mensajes a los que responder.', 422, true);
         }
 
-        $cuerpo = [
-            'model'       => $this->modelo,
-            'messages'    => array_merge([['role' => 'system', 'content' => $instrucciones]], $mensajes),
-            'max_tokens'  => $this->maxTokens,
-            'temperature' => $json ? 0.0 : 0.3,
-            'stream'      => false,
-        ];
-        if ($json) {
-            $cuerpo['response_format'] = ['type' => 'json_object'];
-        }
-        $payload = json_encode($cuerpo, JSON_UNESCAPED_UNICODE);
-
-        $cabeceras = ['content-type: application/json'];
-        if ($this->clave !== '') {
-            $cabeceras[] = 'Authorization: Bearer ' . $this->clave;
+        if ($this->usaChatEstandar()) {
+            $cuerpo = [
+                'model'       => $this->modelo,
+                'messages'    => array_merge([['role' => 'system', 'content' => $instrucciones]], $mensajes),
+                'max_tokens'  => $this->maxTokens,
+                'temperature' => $json ? 0.0 : 0.3,
+                'stream'      => false,
+            ];
+            if ($json) {
+                $cuerpo['response_format'] = ['type' => 'json_object'];
+            }
+            $payload = json_encode($cuerpo, JSON_UNESCAPED_UNICODE);
+            $cabeceras = ['content-type: application/json'];
+            if ($this->clave !== '') {
+                $cabeceras[] = 'Authorization: Bearer ' . $this->clave;
+            }
+        } elseif ($this->proveedor === 'gemini') {
+            $payload = json_encode($this->cuerpoGemini($instrucciones, $mensajes, $json), JSON_UNESCAPED_UNICODE);
+            $cabeceras = ['content-type: application/json', 'x-goog-api-key: ' . $this->clave];
+        } else {
+            $payload = json_encode([
+                'model'      => $this->modelo,
+                'max_tokens' => $this->maxTokens,
+                'system'     => $instrucciones,
+                'messages'   => $mensajes,
+            ], JSON_UNESCAPED_UNICODE);
+            $cabeceras = ['content-type: application/json', 'x-api-key: ' . $this->clave, 'anthropic-version: 2023-06-01'];
         }
 
         $ch = curl_init($this->url);
@@ -119,27 +146,71 @@ TXT;
         }
 
         $datos = json_decode((string) $respuesta, true);
-        if ($codigo === 401 || $codigo === 403) {
+        $estadoApi = is_array($datos) ? (string) ($datos['error']['status'] ?? $datos['error']['type'] ?? '') : '';
+        $msgApi    = is_array($datos) ? (string) ($datos['error']['message'] ?? '') : '';
+        // Gemini responde 400 (no 401) cuando la clave es inválida
+        $credencialMala = in_array($codigo, [401, 403], true)
+            || ($this->proveedor === 'gemini' && $codigo === 400 && stripos($msgApi, 'api key') !== false);
+        if ($credencialMala) {
             throw new MensajeriaException('El servicio de IA rechazó las credenciales configuradas.', 502, true);
         }
-        if ($codigo === 404) {
-            throw new MensajeriaException('El modelo de IA configurado no existe en el servidor (revise LLM_MODEL).', 502, true);
+        // 404 = modelo inexistente (error de configuración)
+        if ($codigo === 404 && ($this->usaChatEstandar() || $this->proveedor === 'gemini')) {
+            throw new MensajeriaException('El modelo de IA configurado no existe en el servidor (revise el modelo en .env).', 502, true);
         }
         if ($codigo === 429 || $codigo >= 500) {
             throw new MensajeriaException('El servicio de IA no está disponible por ahora.', 503);
         }
         if ($codigo !== 200 || !is_array($datos)) {
-            throw new MensajeriaException("El servicio de IA devolvió un error ({$codigo}).", 502);
+            $tipo = is_array($datos) ? ($estadoApi !== '' ? $estadoApi : 'desconocido') : 'respuesta inválida';
+            throw new MensajeriaException("El servicio de IA devolvió un error ({$codigo}: {$tipo}).", 502);
         }
 
-        $texto = trim((string) ($datos['choices'][0]['message']['content'] ?? ''));
+        $texto = '';
+        if ($this->usaChatEstandar()) {
+            $texto = (string) ($datos['choices'][0]['message']['content'] ?? '');
+        } elseif ($this->proveedor === 'gemini') {
+            foreach (($datos['candidates'][0]['content']['parts'] ?? []) as $parte) {
+                $texto .= (string) ($parte['text'] ?? '');
+            }
+        } else {
+            foreach (($datos['content'] ?? []) as $bloque) {
+                if (($bloque['type'] ?? '') === 'text') {
+                    $texto .= (string) ($bloque['text'] ?? '');
+                }
+            }
+        }
+        $texto = trim($texto);
         if ($texto === '') {
             throw new MensajeriaException('El agente no generó una respuesta.', 502);
         }
         return mb_substr($texto, 0, 6000);
     }
 
-    /** Se exige empezar con `user` y alternar roles: se fusionan los consecutivos. */
+    /** Cuerpo de la solicitud para Gemini (generateContent): rol `model` en lugar de `assistant`. */
+    private function cuerpoGemini(string $instrucciones, array $mensajes, bool $json = false): array
+    {
+        $contenido = array_map(fn($m) => [
+            'role'  => $m['role'] === 'assistant' ? 'model' : 'user',
+            'parts' => [['text' => $m['content']]],
+        ], $mensajes);
+        $gen = ['maxOutputTokens' => $this->maxTokens];
+        // Gemini 2.5 Flash "piensa" por defecto y esos tokens salen del máximo: se desactiva para respuestas de chat
+        if (str_starts_with($this->modelo, 'gemini-2.5-flash')) {
+            $gen['thinkingConfig'] = ['thinkingBudget' => 0];
+        }
+        if ($json) {
+            $gen['responseMimeType'] = 'application/json';
+            $gen['temperature'] = 0.0;
+        }
+        return [
+            'system_instruction' => ['parts' => [['text' => $instrucciones]]],
+            'contents'           => $contenido,
+            'generationConfig'   => $gen,
+        ];
+    }
+
+    /** La API exige empezar con `user` y alternar roles: se fusionan los consecutivos. */
     private function normalizar(array $mensajes): array
     {
         $salida = [];

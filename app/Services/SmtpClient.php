@@ -35,7 +35,8 @@ class SmtpClient
         string $asunto,
         string $cuerpo,
         ?string $enRespuestaA = null,
-        ?string $referencias = null
+        ?string $referencias = null,
+        ?string $html = null
     ): string {
         $para = self::limpiarCabecera($para);
         if (!filter_var($para, FILTER_VALIDATE_EMAIL)) {
@@ -59,11 +60,22 @@ class SmtpClient
             $cab[] = 'References: ' . self::limpiarCabecera($referencias);
         }
         $cab[] = 'MIME-Version: 1.0';
-        $cab[] = 'Content-Type: text/plain; charset=UTF-8';
-        $cab[] = 'Content-Transfer-Encoding: base64';
-
-        $cuerpoB64 = rtrim(chunk_split(base64_encode(str_replace(["\r\n", "\r"], "\n", $cuerpo)), 76, "\r\n"));
-        $mensaje   = implode("\r\n", $cab) . "\r\n\r\n" . $cuerpoB64 . "\r\n";
+        $b64 = static fn(string $t): string => rtrim(chunk_split(base64_encode(str_replace(["\r\n", "\r"], "\n", $t)), 76, "\r\n"));
+        if ($html !== null && $html !== '') {
+            // multipart/alternative: texto plano primero, HTML al final (el cliente prefiere el último)
+            $lim = '=_obrasync_' . bin2hex(random_bytes(8));
+            $cab[] = 'Content-Type: multipart/alternative; boundary="' . $lim . '"';
+            $cuerpoMime = '--' . $lim . "\r\n"
+                . "Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . $b64($cuerpo) . "\r\n"
+                . '--' . $lim . "\r\n"
+                . "Content-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . $b64($html) . "\r\n"
+                . '--' . $lim . '--';
+        } else {
+            $cab[] = 'Content-Type: text/plain; charset=UTF-8';
+            $cab[] = 'Content-Transfer-Encoding: base64';
+            $cuerpoMime = $b64($cuerpo);
+        }
+        $mensaje = implode("\r\n", $cab) . "\r\n\r\n" . $cuerpoMime . "\r\n";
 
         $this->conectar();
         try {

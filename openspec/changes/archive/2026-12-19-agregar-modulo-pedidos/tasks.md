@@ -1,7 +1,7 @@
 # Tareas: Módulo Pedidos y capa de IA intercambiable
 
 ## pedidos
-- [x] pedidos.1 BD: migración `003_pedidos.sql` (Obras, OrdenesCompra, OrdenesCompraDetalle, PedidosEventos con trigger de solo inserción, PedidosTransiciones sembrada, PedidosAlertas; roles Comprador/Aprobador/Repartidor/Recepcionista; módulo `/pedidos` y permisos GET/POST/PUT asignados a roles)
+- [x] pedidos.1 BD: migración `004_pedidos.sql` (Obras, OrdenesCompra, OrdenesCompraDetalle, PedidosEventos con trigger de solo inserción, PedidosTransiciones sembrada, PedidosAlertas; roles Comprador/Aprobador/Repartidor/Recepcionista; módulo `/pedidos` y permisos GET/POST/PUT asignados a roles)
 - [x] pedidos.2 Backend: `PedidosModel`, `PedidosService` (máquina de estados, permisos por rol y fila, validaciones, riesgo, alertas, indicadores), `PedidosException`, `PedidosController`, rutas en `Router`, PK en `Database::resolvePrimaryKey()`, `config/pedidos.php`
 - [x] pedidos.3 Frontend: `modules/pedidos.js` (lista, detalle, línea de tiempo, acciones por rol, nueva OC, indicadores, asistente) + registro en `router.js` + estilos
 - [x] pedidos.4 Auditoría: `Audit::log` en creación/edición de OC y obras, cada transición, alertas y propuestas del asistente
