@@ -30,6 +30,10 @@ return [
     'enlace_horas'           => (int) (getenv('PEDIDOS_ENLACE_HORAS') ?: 48),
     'enlace_chat_por_minuto' => 24,   // un turno de voz = escuchar + chat + hablar
 
+    // Orquestador conversacional por enlace: vigencia (el enlace da poderes de Comprador sin contraseña: corta) y usos por minuto
+    'orquestador_horas'      => (int) (getenv('PEDIDOS_ORQUESTADOR_HORAS') ?: 12),
+    'orquestador_por_minuto' => 20,
+
     // Cada cuántos segundos el worker evalúa las alertas
     'alertas_intervalo_seg' => 60,
 

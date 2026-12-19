@@ -45,6 +45,12 @@ class Router
         '/api/enlace/accion',
         '/api/enlace/hablar',
         '/api/enlace/escuchar',
+        // Orquestador conversacional por enlace (la credencial es el token del enlace)
+        '/api/orquestador/estado',
+        '/api/orquestador/chat',
+        '/api/orquestador/accion',
+        '/api/orquestador/hablar',
+        '/api/orquestador/escuchar',
     ];
 
     /**
@@ -173,6 +179,18 @@ class Router
         $this->addRoute('POST', '/api/enlace/hablar', 'App\\Controllers\\EnlaceController', 'hablar');
         $this->addRoute('POST', '/api/enlace/escuchar', 'App\\Controllers\\EnlaceController', 'escuchar');
 
+        // Orquestador (órdenes de compra por conversación). Gestión: protegida por RBAC sobre /orquestador
+        // (administrador y Comprador). Uso del enlace: PÚBLICO, con el token del enlace como credencial.
+        $this->addRoute('GET', '/api/orquestador', 'App\\Controllers\\OrquestadorController', 'index');
+        $this->addRoute('DELETE', '/api/orquestador', 'App\\Controllers\\OrquestadorController', 'revocar');
+        $this->addRoute('POST', '/api/orquestador/enlace', 'App\\Controllers\\OrquestadorController', 'emitir');
+        $this->addRoute('GET', '/c/{token}', 'App\\Controllers\\OrquestadorController', 'pagina');
+        $this->addRoute('POST', '/api/orquestador/estado', 'App\\Controllers\\OrquestadorController', 'estado');
+        $this->addRoute('POST', '/api/orquestador/chat', 'App\\Controllers\\OrquestadorController', 'chat');
+        $this->addRoute('POST', '/api/orquestador/accion', 'App\\Controllers\\OrquestadorController', 'accion');
+        $this->addRoute('POST', '/api/orquestador/hablar', 'App\\Controllers\\OrquestadorController', 'hablar');
+        $this->addRoute('POST', '/api/orquestador/escuchar', 'App\\Controllers\\OrquestadorController', 'escuchar');
+
         // Portal del proveedor (chat web). La identidad sale de la sesión; el rol Proveedor solo tiene /portal.
         $this->addRoute('GET', '/api/portal/chat', 'App\\Controllers\\PortalController', 'leer');
         $this->addRoute('POST', '/api/portal/chat', 'App\\Controllers\\PortalController', 'escribir');
@@ -272,7 +290,7 @@ class Router
     private function isPublicRoute(string $path): bool
     {
         // Página del enlace de acción: /o/{token} (el token se valida en las llamadas a /api/enlace/*)
-        if (str_starts_with($path, '/o/')) {
+        if (str_starts_with($path, '/o/') || str_starts_with($path, '/c/')) {
             return true;
         }
         foreach ($this->publicRoutes as $publicPath) {

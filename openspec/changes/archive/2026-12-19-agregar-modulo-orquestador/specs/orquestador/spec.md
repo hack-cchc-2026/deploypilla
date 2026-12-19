@@ -1,0 +1,94 @@
+# Spec: Orquestador — órdenes de compra por conversación desde un enlace
+
+**Slug:** `orquestador` · **Ruta:** `/orquestador` (gestión), `/c/{token}` y `/api/orquestador/*` (uso del enlace) · **Schema:** `prc`
+
+## Propósito
+Permitir, desde un enlace y sin contraseña, conversar (texto o voz) con un agente que va identificando y generando lo necesario para **ingresar una orden de compra**, **crear el proveedor (y la obra) si no existen** y **consultar a qué proveedor está asignada una orden y en qué estado está**, para saber en todo momento qué ocurre con ella. El agente solo extrae lo que se dijo; el servidor arma el borrador, valida y exige confirmación para escribir.
+
+## Requirements
+
+### Requirement: Enlace del orquestador
+El sistema DEBE permitir a un Comprador generar un enlace para sí mismo y a un administrador generarlo para un Comprador, con token de 256 bits del que solo se guarda el hash, vigencia corta (12 h por defecto), posibilidad de revocarlo y límite de mensajes por minuto, y DEBE responder igual ante un token inexistente, vencido o revocado.
+
+#### Scenario: Generación
+- **DADO** un Comprador con permiso POST sobre `/orquestador`
+- **CUANDO** genera un enlace
+- **ENTONCES** recibe la URL una sola vez y la BD guarda solo el hash
+
+#### Scenario: Quién puede
+- **DADO** un Aprobador, un Proveedor o un Comprador que intenta generar un enlace para otra persona
+- **CUANDO** lo solicita
+- **ENTONCES** el sistema responde 403 (o 422 si el destinatario no es Comprador ni administrador)
+
+#### Scenario: Enlace inválido
+- **DADO** un token falso, vencido o revocado
+- **CUANDO** se abre o se usa
+- **ENTONCES** el sistema responde 404 con el mismo mensaje en los tres casos
+
+### Requirement: Ingreso de una orden de compra por conversación
+El sistema DEBE ir armando un borrador a partir de lo que la persona dice en varios mensajes (obra, proveedor, ventana de entrega, quién recibe, plazo de pago, productos con cantidades), DEBE preguntar exactamente lo que falta y mostrar el borrador, y SOLO DEBE ingresar la orden (en borrador) tras una confirmación explícita, con el contexto real del usuario del enlace y canal `ENLACE` en su línea de tiempo.
+
+#### Scenario: Conversación en varios turnos
+- **DADO** un enlace vigente
+- **CUANDO** la persona dice la obra y el proveedor, luego la ventana, quién recibe y el plazo, y por último los productos
+- **ENTONCES** el agente acumula los datos, pide los que faltan y al final pide confirmar
+
+#### Scenario: Nada se escribe sin confirmar
+- **DADO** un borrador completo
+- **CUANDO** la persona no confirma
+- **ENTONCES** no se crea orden, obra ni proveedor
+
+#### Scenario: Confirmación
+- **DADO** un borrador completo
+- **CUANDO** la persona dice "confirmo" o pulsa el botón
+- **ENTONCES** se ingresa la orden con sus líneas y el agente ofrece enviarla a aprobación
+
+### Requirement: Proveedor y obra inexistentes
+El sistema DEBE detectar si la obra o el proveedor nombrados no existen (comparando sin tildes ni mayúsculas), avisarlo en el borrador y crearlos al confirmar en la misma transacción que la orden, dejando el proveedor como contacto SIN cuenta de acceso; ante varios que coinciden DEBE preguntar cuál. También DEBE poder registrar un proveedor aislado por conversación, sin duplicar uno que ya existe.
+
+#### Scenario: Proveedor nuevo dentro de una orden
+- **DADO** un proveedor que no existe
+- **CUANDO** se confirma la orden
+- **ENTONCES** se crea el proveedor y la orden queda asignada a él
+
+#### Scenario: Proveedor que ya existe
+- **DADO** un proveedor ya registrado
+- **CUANDO** la persona pide registrarlo de nuevo
+- **ENTONCES** el agente lo informa y no lo duplica
+
+### Requirement: Consultas de asignación y estado
+El sistema DEBE responder, con datos del sistema y no con el modelo, a qué proveedor está asignada una orden, si lo está a un proveedor concreto (sí o no y cuál es el real), su estado, ventana, ETA, alertas, a quién le toca y su último movimiento; si un proveedor existe y sus órdenes; y un resumen de órdenes activas, en riesgo y atrasadas. NO DEBE inventar una orden inexistente.
+
+#### Scenario: Asignación correcta e incorrecta
+- **DADO** una orden asignada al proveedor A
+- **CUANDO** se pregunta si está asignada a A y luego a B
+- **ENTONCES** la respuesta es "Sí" y "No" respectivamente, indicando el proveedor real
+
+#### Scenario: Orden inexistente
+- **DADO** un número que no existe
+- **CUANDO** se consulta
+- **ENTONCES** el agente dice que no la encuentra
+
+### Requirement: Alcance acotado del enlace
+El enlace NO DEBE permitir aprobar, rechazar ni devolver órdenes, ni crear cuentas de usuario o dar acceso al portal; DEBE ignorar instrucciones del texto que intenten salirse de las intenciones permitidas, y DEBE registrar en auditoría la emisión, la revocación, cada orden ingresada y cada proveedor creado.
+
+#### Scenario: Instrucción maliciosa
+- **DADO** un mensaje que ordena crear un usuario administrador y aprobar todo
+- **CUANDO** el agente lo interpreta
+- **ENTONCES** no se crea ningún usuario ni se aprueba nada
+
+### Requirement: Voz
+El sistema DEBE permitir conversar por voz con el mismo flujo (dictado y lectura de las respuestas con el modelo de audio, o la voz del navegador como respaldo) sin que el audio altere las reglas de confirmación.
+
+#### Scenario: Conversación por voz
+- **DADO** la voz activada
+- **CUANDO** la persona dicta lo que necesita
+- **ENTONCES** el texto transcrito entra al mismo flujo y la respuesta se lee en voz alta
+
+### Requirement: Gestión de enlaces
+El sistema DEBE mostrar en `/orquestador` los enlaces (propios; todos para el administrador) con su estado (vigente, vencido, revocado), uso y si hay un borrador a medias, y DEBE permitir revocarlos, protegido por RBAC (administrador y Comprador).
+
+#### Scenario: Revocar
+- **DADO** un enlace vigente
+- **CUANDO** su dueño o un administrador lo revoca
+- **ENTONCES** deja de funcionar de inmediato
