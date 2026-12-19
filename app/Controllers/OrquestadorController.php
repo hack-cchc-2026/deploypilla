@@ -39,6 +39,15 @@ class OrquestadorController extends BaseController
         $this->ejecutar(fn() => $this->response->success($this->service->listar($this->contexto())), __METHOD__);
     }
 
+    /** GET /api/orquestador/ordenes[?idUsuario=] → órdenes en borrador o devueltas que se pueden asociar a un enlace nuevo */
+    public function ordenes(): void
+    {
+        $this->ejecutar(function () {
+            $u = $this->request->getQuery('idUsuario');
+            $this->response->success($this->service->ordenesEditables($this->contexto(), is_string($u) ? trim($u) : null));
+        }, __METHOD__);
+    }
+
     /** GET /api/orquestador/abrir?id=N → URL de un enlace que sigue vigente (solo quien lo emitió, el destinatario o un administrador) */
     public function abrir(): void
     {
@@ -58,7 +67,12 @@ class OrquestadorController extends BaseController
             $b = $this->cuerpo();
             $destino = isset($b['idDestino']) && is_string($b['idDestino']) ? trim($b['idDestino']) : null;
             $etiqueta = isset($b['etiqueta']) && is_string($b['etiqueta']) ? $b['etiqueta'] : null;
-            $this->response->success($this->service->emitir($this->contexto(), $destino, $etiqueta), 'Enlace generado.', 201);
+            $o = $b['idOrden'] ?? null;
+            if ($o !== null && $o !== '' && !(is_int($o) && $o > 0) && !(is_string($o) && ctype_digit($o) && (int) $o > 0)) {
+                throw new PedidosException('Orden inválida.', 422);
+            }
+            $idOrden = $o !== null && $o !== '' ? (int) $o : null;
+            $this->response->success($this->service->emitir($this->contexto(), $destino, $etiqueta, $idOrden), 'Enlace generado.', 201);
         }, __METHOD__);
     }
 

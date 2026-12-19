@@ -134,3 +134,21 @@ La transcripción de lo que dice la persona DEBE poder usar un modelo propio (`L
 - **DADO** una persona que habla bajo, con ruido de fondo, y hace una pausa de 1,6 s a mitad de frase
 - **CUANDO** usa el micrófono del orquestador
 - **ENTONCES** la frase llega completa en un solo turno, con los nombres de la obra y del proveedor bien escritos
+
+### Requirement: Cada enlace está asociado a un número de orden de compra
+Al generar un enlace el sistema DEBE asociarlo a un número de orden de compra: el de una orden existente en borrador o devuelta de la persona del enlace, o un número nuevo RESERVADO por una secuencia de la base de datos (ninguna otra orden puede tomarlo). El número y el estado actual de la orden DEBEN verse en la lista del Orquestador y en el encabezado de la conversación. La orden ingresada por el enlace DEBE nacer con el número reservado y en borrador, y un enlace corresponde a una sola orden. Dentro de la conversación, pedir modificar, consultar o reenviar sin decir el número DEBE referirse a la orden del enlace.
+
+#### Scenario: Número reservado
+- **DADO** un enlace nuevo sin orden existente
+- **CUANDO** se genera
+- **ENTONCES** aparece con un número de orden y estado "Reservada"; si otra orden se crea mientras tanto recibe otro número, y la conversación ingresa la orden con el número reservado, que pasa a "Borrador"
+
+#### Scenario: Modificar la orden del enlace como borrador
+- **DADO** una orden ingresada por el enlace
+- **CUANDO** la persona dice "cambia el plazo de pago a 45 días", confirma y acepta reenviarla
+- **ENTONCES** se modifica esa orden sin decir su número y queda pendiente de aprobación; después el enlace informa que ya no se puede modificar y que para otra orden hay que generar otro enlace
+
+#### Scenario: Enlace de una orden existente
+- **DADO** una orden en borrador o devuelta de la persona del enlace
+- **CUANDO** se genera el enlace eligiendo esa orden
+- **ENTONCES** la conversación se abre con la orden cargada para corregirla; una orden en otro estado, ajena o inexistente se rechaza (422)

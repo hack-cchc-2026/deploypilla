@@ -242,10 +242,17 @@ class PedidosModel
         );
     }
 
+    /** Siguiente número de orden (secuencia de la BD: sirve también para RESERVAR un número). Salta los que ya se usaron a mano. */
     public function siguienteNumero(): string
     {
-        $n = (int) $this->db->fetchColumn('SELECT ISNULL(MAX(IdOrdenCompra), 0) + 1 FROM prc.OrdenesCompra');
-        return sprintf('OC-%s-%05d', date('Y'), $n);
+        for ($i = 0; $i < 25; $i++) {
+            $n = (int) $this->db->fetchColumn('SELECT NEXT VALUE FOR prc.SeqNumeroOC');
+            $numero = sprintf('OC-%s-%05d', date('Y'), $n);
+            if (!$this->numeroEnUso($numero)) {
+                return $numero;
+            }
+        }
+        throw new \RuntimeException('No se pudo asignar un número de orden.');
     }
 
     public function crear(array $d, string $usuario): int

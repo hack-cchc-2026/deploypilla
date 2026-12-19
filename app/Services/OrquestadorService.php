@@ -75,6 +75,9 @@ class OrquestadorService
                 'ultimoUso'   => PedidosService::iso($e['UltimoUsoEn']),
                 'usos'        => (int) $e['Usos'],
                 'conBorrador' => (bool) $e['TieneBorrador'],
+                'numeroOC'    => $e['NumeroOC'],
+                'idOrden'     => $e['IdOrdenCompra'] !== null ? (int) $e['IdOrdenCompra'] : null,
+                'estadoOrden' => $e['IdOrdenCompra'] !== null ? PedidosService::etiquetaEstado((string) $e['EstadoOrden']) : ($e['NumeroOC'] ? 'Reservada' : null),
                 'puedeAbrir'  => (bool) $e['PuedeAbrir'] && $e['Estado'] === 'VIGENTE',
             ], $filas),
             'puedeParaOtros' => $ctx['esAdmin'],
@@ -84,7 +87,26 @@ class OrquestadorService
     }
 
     /** Genera un enlace (el token en claro se devuelve una sola vez). */
-    public function emitir(array $ctx, ?string $idDestino, ?string $etiqueta): array
+    /** Órdenes que se pueden corregir con un enlace (borrador o devueltas) de la persona que usará el enlace. */
+    public function ordenesEditables(array $ctx, ?string $idUsuario): array
+    {
+        if (!$this->puedeUsar($ctx)) {
+            throw new PedidosException('No tiene permiso para usar el orquestador.', 403);
+        }
+        $u = $idUsuario !== null && $idUsuario !== '' ? $idUsuario : $ctx['idUsuario'];
+        if (!preg_match('/^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/i', $u)) {
+            throw new PedidosException('Destinatario inválido.', 422);
+        }
+        if (strcasecmp($u, $ctx['idUsuario']) !== 0 && !$ctx['esAdmin']) {
+            throw new PedidosException('Solo un administrador puede ver las órdenes de otras personas.', 403);
+        }
+        return ['ordenes' => array_map(fn($o) => [
+            'id' => (int) $o['IdOrdenCompra'], 'numeroOC' => $o['NumeroOC'], 'estado' => PedidosService::etiquetaEstado($o['EstadoActual']),
+            'obra' => $o['Obra'], 'proveedor' => $o['Proveedor'],
+        ], $this->model->ordenesEditables($u))];
+    }
+
+    public function emitir(array $ctx, ?string $idDestino, ?string $etiqueta, ?int $idOrden = null): array
     {
         if (!$this->puedeUsar($ctx)) {
             throw new PedidosException('No tiene permiso para generar enlaces del orquestador.', 403);
@@ -103,15 +125,29 @@ class OrquestadorService
         }
         $etiqueta = $etiqueta !== null ? mb_substr(trim(preg_replace('/[\x00-\x1F\x7F]/u', ' ', $etiqueta) ?? ''), 0, 100) : null;
 
+        // Todo enlace queda asociado a un número de orden: el de una orden existente que se corregirá, o uno nuevo RESERVADO
+        $numeroOC = null;
+        if ($idOrden !== null) {
+            $p = $this->pedidos->model()->pedido($idOrden);
+            $ctxDestino = $this->pedidos->contexto($destino);
+            if (!$p || !in_array($p['EstadoActual'], ['BORRADOR', 'DEVUELTA_EMISOR'], true) || !$this->pedidos->puedeActuarComo($ctxDestino, 'EMISOR', $p)) {
+                throw new PedidosException('Esa orden no se puede corregir con un enlace: debe estar en borrador o devuelta, y ser de la persona del enlace.', 422);
+            }
+            $numeroOC = (string) $p['NumeroOC'];
+        } else {
+            $numeroOC = $this->pedidos->model()->siguienteNumero();
+        }
+
         $token = bin2hex(random_bytes(32));
         $horas = (int) $this->pedidos->config()['orquestador_horas'];
         $expira = (new \DateTimeImmutable('now'))->modify("+{$horas} hours");
-        $id = $this->model->crearEnlace($destino, $etiqueta !== '' ? $etiqueta : null, hash('sha256', $token), $expira->format('c'), $ctx['idUsuario'], self::cifrar($token));
+        $id = $this->model->crearEnlace($destino, $etiqueta !== '' ? $etiqueta : null, hash('sha256', $token), $expira->format('c'), $ctx['idUsuario'], self::cifrar($token), $numeroOC, $idOrden);
 
-        Audit::log('ORQUESTADOR_ENLACE_EMITIDO', 'OrquestadorEnlace', (string) $id, ['destinatario' => $destino, 'horas' => $horas], null, $ctx['idUsuario']);
+        Audit::log('ORQUESTADOR_ENLACE_EMITIDO', 'OrquestadorEnlace', (string) $id, ['destinatario' => $destino, 'horas' => $horas, 'numeroOC' => $numeroOC, 'ordenExistente' => $idOrden !== null], null, $ctx['idUsuario']);
         return [
             'id' => $id, 'url' => EnlacesService::urlBase() . '/c/' . $token, 'expiraEn' => $expira->format('c'),
             'horas' => $horas, 'destinatario' => $this->pedidos->model()->nombreUsuario($destino),
+            'numeroOC' => $numeroOC, 'reservada' => $idOrden === null,
         ];
     }
 
@@ -216,7 +252,14 @@ class OrquestadorService
             throw new PedidosException('Está usando el enlace muy rápido. Espere unos segundos.', 429);
         }
         $estado = $enlace['EstadoJson'] ? (json_decode((string) $enlace['EstadoJson'], true) ?: []) : [];
-        return ['enlace' => $enlace, 'ctx' => $ctx, 'estado' => $this->estadoInicial($estado)];
+        // La orden de este enlace: un número reservado (aún sin ingresar) o una orden existente que se está trabajando
+        $estado['reservado'] = ($enlace['IdOrdenCompra'] === null && !empty($enlace['NumeroOC'])) ? (string) $enlace['NumeroOC'] : null;
+        $estado['ordenEnlace'] = $enlace['IdOrdenCompra'] !== null ? ['id' => (int) $enlace['IdOrdenCompra'], 'numero' => (string) $enlace['NumeroOC']] : null;
+        $estado = $this->estadoInicial($estado);
+        if ($estado['ultimaOc'] === null && $estado['ordenEnlace']) {
+            $estado['ultimaOc'] = $estado['ordenEnlace'];   // "consúltala", "envíala": sin decir el número, es la del enlace
+        }
+        return ['enlace' => $enlace, 'ctx' => $ctx, 'estado' => $estado];
     }
 
     private function estadoInicial(array $e): array
@@ -230,6 +273,11 @@ class OrquestadorService
         $e['editando'] = is_array($e['editando'] ?? null) ? $e['editando'] : null;   // orden existente que se está corrigiendo
         $e['ultimaOc'] = $e['ultimaOc'] ?? null;
         $e['ultimaPregunta'] = $e['ultimaPregunta'] ?? null;
+        $e['reservado'] = $e['reservado'] ?? null;
+        $e['ordenEnlace'] = $e['ordenEnlace'] ?? null;
+        if ($e['reservado'] && $e['oc']['numeroOC'] === null && empty($e['editando'])) {
+            $e['oc']['numeroOC'] = $e['reservado'];   // la orden de este enlace nace con el número reservado
+        }
         return $e;
     }
 
@@ -241,15 +289,32 @@ class OrquestadorService
     public function estado(string $token): array
     {
         $r = $this->resolver($token, false);
-        $ev = $this->evaluarOc($r['ctx'], $r['estado']);
+        $estado = $r['estado'];
+        $saludo = 'Hola. Puedo ingresar una orden de compra, corregir y reenviar una devuelta por el aprobador, registrar un proveedor si no existe, y decirle en qué estado está cualquier orden y a qué proveedor está asignada. ¿Qué necesita?';
+        $borrador = null;
+        $pendiente = null;
+        if (!empty($estado['ordenEnlace']) && empty($estado['editando']) && $this->vacioOc($estado)) {
+            // Enlace de una orden existente: se abre cargada, lista para corregir y reenviar
+            $res = $this->cargarParaEditar($r, $estado, $estado['ordenEnlace']['numero'], [], []);
+            $saludo = $res['respuesta'];
+            $borrador = $res['borrador'];
+            $pendiente = $res['pendiente'];
+        } else {
+            if (!empty($estado['reservado'])) {
+                $saludo = 'Esta conversación es para la orden ' . $estado['reservado'] . ' (número reservado). Dígame la obra, el proveedor, la ventana de entrega, quién recibe, el plazo de pago y los productos, y la armo como borrador. ' . $saludo;
+            }
+            $borrador = $this->resumenBorrador($estado, $this->evaluarOc($r['ctx'], $estado));
+            $pendiente = $this->pendienteVista($estado);
+        }
         return [
             'usuario'      => $this->pedidos->model()->nombreUsuario($r['ctx']['idUsuario']),
             'expiraEn'     => PedidosService::iso($r['enlace']['ExpiraEn']),
             'iaDisponible' => (bool) $this->cfgMsj['agente']['habilitado'],
             'vozModelo'    => (new VozService())->habilitado(),
-            'borrador'     => $this->resumenBorrador($r['estado'], $ev),
-            'pendiente'    => $this->pendienteVista($r['estado']),
-            'saludo'       => $this->avisoRiesgos($r['ctx']) . 'Hola. Puedo ingresar una orden de compra, corregir y reenviar una devuelta por el aprobador, registrar un proveedor si no existe, y decirle en qué estado está cualquier orden y a qué proveedor está asignada. ¿Qué necesita?',
+            'borrador'     => $borrador,
+            'pendiente'    => $pendiente,
+            'orden'        => $this->ordenVista($r),
+            'saludo'       => $this->avisoRiesgos($r['ctx']) . $saludo,
         ];
     }
 
@@ -297,6 +362,10 @@ class OrquestadorService
 
         switch ($intencion) {
             case 'crear_oc':
+                // Un enlace corresponde a una orden: si ya tiene la suya, lo que se dice es sobre ella
+                if (!$estado['editando'] && !empty($estado['ordenEnlace'])) {
+                    return $this->cargarParaEditar($r, $estado, $estado['ordenEnlace']['numero'], $oc, $prov);
+                }
                 // Si dice el número de una orden que ya existe, no es una orden nueva: es corregir esa
                 $num = is_string($oc['numeroOC'] ?? null) ? trim($oc['numeroOC']) : '';
                 if (!$estado['editando'] && $num !== '' && $this->model->ordenPorNumero($num)) {
@@ -309,6 +378,8 @@ class OrquestadorService
                 $numero = $ref !== '' ? $ref : (is_string($oc['numeroOC'] ?? null) ? trim($oc['numeroOC']) : '');
                 if ($numero === '' && !empty($estado['editando']['numero'])) {
                     $numero = $estado['editando']['numero'];
+                } elseif ($numero === '' && !empty($estado['ordenEnlace']['numero'])) {
+                    $numero = $estado['ordenEnlace']['numero'];
                 } elseif ($numero === '' && !empty($estado['ultimaOc']['numero'])) {
                     $numero = $estado['ultimaOc']['numero'];
                 }
@@ -594,8 +665,8 @@ TXT;
     {
         $estado['activo'] = 'oc';
         foreach (['numeroOC', 'obra', 'proveedor', 'responsableRecepcion', 'observaciones'] as $k) {
-            if ($k === 'numeroOC' && !empty($estado['editando'])) {
-                continue;   // se corrige una orden existente: conserva su número
+            if ($k === 'numeroOC' && (!empty($estado['editando']) || !empty($estado['reservado']))) {
+                continue;   // se corrige una orden existente o el enlace ya reservó el número: no cambia
             }
             $v = self::txt($oc[$k] ?? null, $k === 'observaciones' ? 1000 : 150);
             if ($v !== null && in_array($k, ['obra', 'proveedor'], true)) {
@@ -872,6 +943,9 @@ TXT;
     {
         $oc = $estado['oc'];
         foreach (['numeroOC', 'obra', 'proveedor', 'ventanaDesde', 'ventanaHasta', 'responsableRecepcion', 'plazoPagoDias', 'observaciones'] as $k) {
+            if ($k === 'numeroOC' && $oc[$k] !== null && $oc[$k] === ($estado['reservado'] ?? null)) {
+                continue;   // el número reservado no cuenta como contenido
+            }
             if ($oc[$k] !== null) {
                 return false;
             }
@@ -919,7 +993,7 @@ TXT;
                 ['Obra', $oc['obra']], ['Proveedor', $oc['proveedor'] ?? $estado['proveedorNuevo']['organizacion']],
                 ['Ventana de entrega', $ventana], ['Recibe en obra', $ev['plan']['responsableRecepcion'] . ($oc['responsableRecepcion'] === null && $ev['plan']['responsableRecepcion'] !== null ? ' (habitual de la obra)' : '')],
                 ['Plazo de pago', $ev['plan']['plazoPagoDias'] !== null ? $ev['plan']['plazoPagoDias'] . ' días' . ($oc['plazoPagoDias'] === null ? ' (habitual del proveedor)' : '') : null],
-                ['N° de orden', $estado['editando']['numero'] ?? $oc['numeroOC'] ?? 'se genera solo'],
+                ['N° de orden', $estado['editando']['numero'] ?? ($oc['numeroOC'] !== null ? $oc['numeroOC'] . ($oc['numeroOC'] === ($estado['reservado'] ?? null) ? ' (reservado)' : '') : 'se genera solo')],
             ],
             'items' => array_map(fn($i) => ['sku' => $i['sku'], 'descripcion' => $i['descripcion'], 'cantidad' => $i['cantidad']], $oc['items']),
             'faltan' => $ev['faltan'], 'avisos' => $ev['avisos'],
@@ -942,7 +1016,23 @@ TXT;
         $estado['ultimaPregunta'] = in_array($tipo, ['pregunta', 'confirmar'], true) ? mb_substr($respuesta, 0, 300) : null;
         $this->guardar($r, $estado);
         $ev = $this->evaluarOc($r['ctx'], $estado);
-        return ['tipo' => $tipo, 'respuesta' => $respuesta, 'borrador' => $this->resumenBorrador($estado, $ev), 'pendiente' => $this->pendienteVista($estado)];
+        return ['tipo' => $tipo, 'respuesta' => $respuesta, 'borrador' => $this->resumenBorrador($estado, $ev), 'pendiente' => $this->pendienteVista($estado), 'orden' => $this->ordenVista($r)];
+    }
+
+    /** Número y estado de la orden del enlace, para mostrarlos siempre en la conversación. */
+    private function ordenVista(array $r): ?array
+    {
+        $e = $r['enlace'];
+        if (empty($e['NumeroOC'])) {
+            return null;
+        }
+        if ($e['IdOrdenCompra'] === null) {
+            return ['numero' => (string) $e['NumeroOC'], 'estado' => 'Reservada', 'reservada' => true, 'editable' => true];
+        }
+        $p = $this->pedidos->model()->pedido((int) $e['IdOrdenCompra']);
+        $est = $p ? (string) $p['EstadoActual'] : '';
+        return ['numero' => (string) $e['NumeroOC'], 'estado' => $est !== '' ? PedidosService::etiquetaEstado($est) : '—', 'reservada' => false,
+                'editable' => in_array($est, ['BORRADOR', 'DEVUELTA_EMISOR'], true)];
     }
 
     private function avanzarOc(array $r, array $estado): array
@@ -1135,7 +1225,9 @@ TXT;
         $ctx = $r['ctx'];
         $numero = trim($numero);
         if ($numero === '') {
-            return $this->responder($r, $estado, 'info', 'Dígame el número de la orden que quiere corregir, por ejemplo OC-2026-00017.');
+            return $this->responder($r, $estado, 'info', !empty($estado['reservado'])
+                ? 'La orden ' . $estado['reservado'] . ' de este enlace todavía no se ingresó: dígame sus datos (obra, proveedor, ventana, quién recibe, plazo de pago y productos) y la armo como borrador.'
+                : 'Dígame el número de la orden que quiere corregir, por ejemplo OC-2026-00017.');
         }
         $f = $this->model->ordenPorNumero($numero);
         if (!$f && preg_match('/\d{1,6}$/', $numero, $m)) {
@@ -1147,7 +1239,8 @@ TXT;
         }
         if (!in_array($p['EstadoActual'], ['BORRADOR', 'DEVUELTA_EMISOR'], true)) {
             return $this->responder($r, $estado, 'info', 'La orden ' . $p['NumeroOC'] . ' está en «' . PedidosService::etiquetaEstado($p['EstadoActual'])
-                . '» y ya no se puede modificar: solo se corrigen las que están en borrador o devueltas por el aprobador.');
+                . '» y ya no se puede modificar: solo se corrigen las que están en borrador o devueltas por el aprobador.'
+                . (($estado['ordenEnlace']['numero'] ?? null) === $p['NumeroOC'] ? ' Este enlace corresponde a esa orden; para otra orden genere otro enlace.' : ''));
         }
         if (!$this->pedidos->puedeActuarComo($ctx, 'EMISOR', $p)) {
             return $this->responder($r, $estado, 'info', 'Solo quien emitió la orden ' . $p['NumeroOC'] . ' puede corregirla.');
@@ -1235,6 +1328,10 @@ TXT;
         });
 
         Audit::log('ORQUESTADOR_OC_CREADA', 'OrdenCompra', (string) $res['id'], ['numeroOC' => $res['numeroOC']], null, $ctx['idUsuario']);
+        if ($r['enlace']['IdOrdenCompra'] === null && !empty($r['enlace']['NumeroOC']) && $r['enlace']['NumeroOC'] === $res['numeroOC']) {
+            $this->model->asociarOrden((int) $r['enlace']['IdOrquestadorEnlace'], (int) $res['id']);
+            $r['enlace']['IdOrdenCompra'] = (int) $res['id'];
+        }
         $estado['oc'] = $this->estadoInicial([])['oc'];
         $estado['proveedorNuevo'] = self::provVacio();
         $estado['activo'] = null;

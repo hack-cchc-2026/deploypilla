@@ -63,7 +63,18 @@
         }
     }
 
+    /** La orden de este enlace (número y estado), siempre visible. */
+    function pintarOrden(o) {
+        const z = document.getElementById('or-orden');
+        if (!z) return;
+        if (!o) { z.innerHTML = ''; return; }
+        const clase = o.reservada ? 'res' : (o.editable ? 'edit' : 'cerrada');
+        z.innerHTML = `<span class="or-orden-num">${esc(o.numero)}</span><span class="or-orden-est ${clase}">${esc(o.estado)}</span>`
+            + `<small>${o.reservada ? 'Número reservado para este enlace' : (o.editable ? 'Puede modificarla como borrador' : 'Ya no se puede modificar')}</small>`;
+    }
+
     function mostrar(d) {
+        pintarOrden(d.orden);
         burbuja('bot', d.respuesta);
         pintarTarjeta(d.borrador, d.pendiente);
         if (est.voz && est.voz.activa()) est.voz.hablar(d.respuesta);
@@ -130,6 +141,7 @@
             <header class="en-cab"><strong>ObraSync</strong><small>${esc(d.usuario || '')}</small></header>
             <div class="en-card or-chat">
                 <h3 class="en-h">Órdenes de compra por conversación</h3>
+                <div class="or-orden" id="or-orden"></div>
                 <div class="en-msgs" id="or-msgs"></div>
                 <div id="or-tarjeta"></div>
                 <div id="or-confirmar"></div>
@@ -149,6 +161,7 @@
                 <p class="en-ayuda">Este enlace vence el ${esc(exp.toLocaleString('es-CL', { dateStyle: 'short', timeStyle: 'short' }))}. Es personal: no lo comparta.</p>
             </div>`;
 
+        pintarOrden(d.orden);
         burbuja('bot', d.saludo);
         pintarTarjeta(d.borrador, d.pendiente);
         document.getElementById('or-enviar').addEventListener('click', enviarCampo);
