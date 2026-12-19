@@ -26,20 +26,22 @@ class MensajeriaModel
     public function listarContactos(): array
     {
         return $this->db->fetchAll(
-            "SELECT IdContacto, Nombre, Organizacion, Email, TelegramChatId,
-                    CASE WHEN TelegramCodigoVinculo IS NOT NULL AND TelegramCodigoExpira > SYSDATETIMEOFFSET()
+            "SELECT c.IdContacto, c.Nombre, c.Organizacion, c.Email, c.TelegramChatId,
+                    CASE WHEN c.TelegramCodigoVinculo IS NOT NULL AND c.TelegramCodigoExpira > SYSDATETIMEOFFSET()
                          THEN 1 ELSE 0 END AS CodigoVigente,
-                    FechaCreacion
-             FROM prc.Contactos
-             WHERE Activo = 1
-             ORDER BY Nombre"
+                    c.IdUsuario, u.Email AS UsuarioEmail,
+                    c.FechaCreacion
+             FROM prc.Contactos c
+             LEFT JOIN sis.Usuarios u ON u.IdUsuario = c.IdUsuario
+             WHERE c.Activo = 1
+             ORDER BY c.Nombre"
         );
     }
 
     public function contacto(int $id): ?array
     {
         return $this->db->fetchOne(
-            'SELECT IdContacto, Nombre, Organizacion, Email, TelegramChatId, TelegramCodigoVinculo, TelegramCodigoExpira
+            'SELECT IdContacto, Nombre, Organizacion, Email, TelegramChatId, TelegramCodigoVinculo, TelegramCodigoExpira, IdUsuario
              FROM prc.Contactos WHERE IdContacto = :id AND Activo = 1',
             [':id' => $id]
         );
@@ -76,15 +78,20 @@ class MensajeriaModel
             'Nombre'          => $d['nombre'],
             'Organizacion'    => $d['organizacion'],
             'Email'           => $d['email'],
+            'IdUsuario'       => $d['idUsuario'] ?? null,
             'UsuarioCreacion' => $usuario,
         ]);
     }
 
     public function actualizarContacto(int $id, array $d): void
     {
+        $campos = ['Nombre' => $d['nombre'], 'Organizacion' => $d['organizacion'], 'Email' => $d['email']];
+        if (array_key_exists('idUsuario', $d)) {
+            $campos['IdUsuario'] = $d['idUsuario'];
+        }
         $this->db->update(
             'prc.Contactos',
-            ['Nombre' => $d['nombre'], 'Organizacion' => $d['organizacion'], 'Email' => $d['email']],
+            $campos,
             'IdContacto = :id AND Activo = 1',
             [':id' => $id]
         );
@@ -147,7 +154,7 @@ class MensajeriaModel
         $limite = max(1, min(200, $limite));
         return $this->db->fetchAll(
             "SELECT TOP ({$limite})
-                    c.IdConversacion, c.IdContacto, c.Canal, c.Asunto, c.Estado, c.UltimoMensajeEn,
+                    c.IdConversacion, c.IdContacto, c.Canal, c.Asunto, c.Estado, c.Atencion, c.UltimoMensajeEn,
                     ct.Nombre AS ContactoNombre, ct.Organizacion AS ContactoOrganizacion,
                     (SELECT TOP 1 LEFT(m.Cuerpo, 120) FROM prc.Mensajes m
                       WHERE m.IdConversacion = c.IdConversacion AND m.Activo = 1
@@ -167,8 +174,8 @@ class MensajeriaModel
     public function conversacion(int $id): ?array
     {
         return $this->db->fetchOne(
-            'SELECT c.IdConversacion, c.IdContacto, c.Canal, c.Asunto, c.Estado, c.UltimoMensajeEn,
-                    ct.Nombre AS ContactoNombre, ct.Email, ct.TelegramChatId
+            'SELECT c.IdConversacion, c.IdContacto, c.Canal, c.Asunto, c.Estado, c.Atencion, c.UltimoMensajeEn,
+                    ct.Nombre AS ContactoNombre, ct.Email, ct.TelegramChatId, ct.IdUsuario
              FROM prc.Conversaciones c JOIN prc.Contactos ct ON ct.IdContacto = c.IdContacto
              WHERE c.IdConversacion = :id AND c.Activo = 1',
             [':id' => $id]
@@ -297,6 +304,168 @@ class MensajeriaModel
         ]);
         $this->tocarConversacion($idConversacion);
         return $id;
+    }
+
+    // ========================================================
+    // CANAL WEB (portal del proveedor) Y AGENTE
+    // ========================================================
+
+    public function contactoPorUsuario(string $idUsuario): ?array
+    {
+        return $this->db->fetchOne(
+            'SELECT IdContacto, Nombre, Organizacion FROM prc.Contactos WHERE IdUsuario = :u AND Activo = 1',
+            [':u' => $idUsuario]
+        );
+    }
+
+    public function usuarioEsProveedor(string $idUsuario): bool
+    {
+        return (bool) $this->db->fetchColumn(
+            "SELECT COUNT(*) FROM sis.UsuariosRoles ur
+             JOIN sis.Roles r ON r.IdRol = ur.IdRol
+             JOIN sis.Usuarios u ON u.IdUsuario = ur.IdUsuario
+             WHERE ur.IdUsuario = :u AND r.Nombre = N'Proveedor' AND ur.Activo = 1 AND r.Activo = 1 AND u.Activo = 1",
+            [':u' => $idUsuario]
+        );
+    }
+
+    /** Usuarios con rol Proveedor sin contacto (más el vinculado a $incluirContacto). */
+    public function usuariosPortalDisponibles(?int $incluirContacto = null): array
+    {
+        return $this->db->fetchAll(
+            "SELECT u.IdUsuario, u.Email,
+                    LTRIM(RTRIM(CONCAT(up.Nombres, N' ', up.Apellidos))) AS Nombre
+             FROM sis.Usuarios u
+             JOIN sis.UsuariosRoles ur ON ur.IdUsuario = u.IdUsuario AND ur.Activo = 1
+             JOIN sis.Roles r ON r.IdRol = ur.IdRol AND r.Nombre = N'Proveedor' AND r.Activo = 1
+             LEFT JOIN sis.UsuariosPerfiles up ON up.IdUsuario = u.IdUsuario
+             WHERE u.Activo = 1
+               AND (NOT EXISTS (SELECT 1 FROM prc.Contactos c WHERE c.IdUsuario = u.IdUsuario AND c.Activo = 1)
+                    OR EXISTS (SELECT 1 FROM prc.Contactos c WHERE c.IdUsuario = u.IdUsuario AND c.IdContacto = :inc))
+             ORDER BY u.Email",
+            [':inc' => $incluirContacto ?? 0]
+        );
+    }
+
+    public function usuarioYaVinculado(string $idUsuario, ?int $exceptoContacto = null): bool
+    {
+        return $this->db->exists(
+            'prc.Contactos',
+            'IdUsuario = :u AND Activo = 1 AND IdContacto <> :c',
+            [':u' => $idUsuario, ':c' => $exceptoContacto ?? 0]
+        );
+    }
+
+    /** Mensaje web entrante del proveedor; `$pendienteAgente` lo deja en la cola del agente. */
+    public function guardarEntranteWeb(int $idConversacion, string $cuerpo, string $idUsuario, bool $pendienteAgente): int
+    {
+        $id = (int) $this->db->insert('prc.Mensajes', [
+            'IdConversacion'     => $idConversacion,
+            'Direccion'          => 'ENTRANTE',
+            'RemitenteTipo'      => 'CONTACTO',
+            'IdUsuarioRemitente' => $idUsuario,
+            'Cuerpo'             => $cuerpo,
+            'Estado'             => 'RECIBIDO',
+            'AgentePendiente'    => $pendienteAgente ? 1 : 0,
+            'EnviadoRecibidoEn'  => date('c'),
+            'UsuarioCreacion'    => 'CONTACTO',
+        ]);
+        $this->tocarConversacion($idConversacion);
+        return $id;
+    }
+
+    /** Mensaje web saliente (de una persona o del agente): se entrega al instante, sin cola. */
+    public function guardarSalienteWeb(int $idConversacion, string $cuerpo, string $remitenteTipo, ?string $idUsuario, string $usuario): int
+    {
+        $id = (int) $this->db->insert('prc.Mensajes', [
+            'IdConversacion'     => $idConversacion,
+            'Direccion'          => 'SALIENTE',
+            'RemitenteTipo'      => $remitenteTipo,
+            'IdUsuarioRemitente' => $idUsuario,
+            'Cuerpo'             => $cuerpo,
+            'Estado'             => 'ENVIADO',
+            'EnviadoRecibidoEn'  => date('c'),
+            'UsuarioCreacion'    => $usuario,
+        ]);
+        $this->tocarConversacion($idConversacion);
+        return $id;
+    }
+
+    /** Mensajes visibles para el proveedor (sin nombres de personal), incrementales por id. */
+    public function mensajesWeb(int $idConversacion, int $desde = 0): array
+    {
+        return $this->db->fetchAll(
+            "SELECT IdMensaje, Direccion, RemitenteTipo, Cuerpo, FechaCreacion
+             FROM prc.Mensajes
+             WHERE IdConversacion = :c AND Activo = 1 AND IdMensaje > :d
+             ORDER BY IdMensaje",
+            [':c' => $idConversacion, ':d' => $desde]
+        );
+    }
+
+    public function establecerAtencion(int $idConversacion, string $atencion, ?string $idUsuario): void
+    {
+        $this->db->update(
+            'prc.Conversaciones',
+            ['Atencion' => $atencion, 'IdUsuarioAtiende' => $atencion === 'PERSONA' ? $idUsuario : null],
+            'IdConversacion = :id',
+            [':id' => $idConversacion]
+        );
+        if ($atencion === 'PERSONA') {
+            $this->limpiarPendientesAgente($idConversacion);
+        }
+    }
+
+    public function limpiarPendientesAgente(int $idConversacion): void
+    {
+        $this->db->query(
+            'UPDATE prc.Mensajes SET AgentePendiente = 0 WHERE IdConversacion = :c AND AgentePendiente = 1',
+            [':c' => $idConversacion]
+        );
+    }
+
+    /** Conversaciones web con mensajes que el agente aún debe responder (la más antigua primero). */
+    public function conversacionesConPendienteAgente(int $limite = 5): array
+    {
+        $limite = max(1, min(20, $limite));
+        return $this->db->fetchAll(
+            "SELECT TOP ({$limite}) m.IdConversacion, MAX(m.IntentosAgente) AS Intentos
+             FROM prc.Mensajes m
+             JOIN prc.Conversaciones c ON c.IdConversacion = m.IdConversacion
+             WHERE m.AgentePendiente = 1 AND m.Activo = 1 AND c.Canal = 'WEB' AND c.Atencion = 'AGENTE'
+             GROUP BY m.IdConversacion
+             ORDER BY MIN(m.IdMensaje)"
+        );
+    }
+
+    /** Últimos mensajes (orden cronológico) para dar contexto al agente. */
+    public function ultimosMensajes(int $idConversacion, int $n): array
+    {
+        $n = max(1, min(50, $n));
+        $filas = $this->db->fetchAll(
+            "SELECT TOP ({$n}) IdMensaje, Direccion, RemitenteTipo, Cuerpo
+             FROM prc.Mensajes WHERE IdConversacion = :c AND Activo = 1 ORDER BY IdMensaje DESC",
+            [':c' => $idConversacion]
+        );
+        return array_reverse($filas);
+    }
+
+    public function sumarIntentoAgente(int $idConversacion): void
+    {
+        $this->db->query(
+            'UPDATE prc.Mensajes SET IntentosAgente = IntentosAgente + 1 WHERE IdConversacion = :c AND AgentePendiente = 1',
+            [':c' => $idConversacion]
+        );
+    }
+
+    /** Mensajes web del proveedor en el último minuto (límite de tasa). */
+    public function entrantesWebRecientes(string $idUsuario): int
+    {
+        return (int) $this->db->fetchColumn(
+            "SELECT COUNT(*) FROM prc.Mensajes
+             WHERE IdUsuarioRemitente = :u AND Direccion = 'ENTRANTE' AND FechaCreacion > DATEADD(MINUTE, -1, SYSDATETIMEOFFSET())",
+            [':u' => $idUsuario]
+        );
     }
 
     /** Envíos de un usuario en el último minuto (límite de tasa). */

@@ -2611,3 +2611,8 @@ button[disabled] {
     .msj-layout { grid-template-columns: 1fr; }
     .msj-lista { max-height: 240px; }
 }
+
+/* Portal del proveedor (chat web) */
+.portal-chat { max-width: 820px; margin: 0 auto; }
+.portal-aviso { padding: 8px 16px; font-size: 0.8rem; color: var(--gray-500); background: var(--gray-50); border-bottom: 1px solid var(--gray-200); }
+.portal-mensajes { min-height: 360px; max-height: 60vh; }

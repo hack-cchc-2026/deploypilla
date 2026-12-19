@@ -127,8 +127,14 @@ class Router
         $this->addRoute('DELETE', '/api/mensajeria/contactos', 'App\\Controllers\\MensajeriaController', 'bajaContacto');
         $this->addRoute('POST', '/api/mensajeria/contactos/vinculo-telegram', 'App\\Controllers\\MensajeriaController', 'vinculoTelegram');
         $this->addRoute('GET', '/api/mensajeria/conversaciones', 'App\\Controllers\\MensajeriaController', 'conversaciones');
+        $this->addRoute('PUT', '/api/mensajeria/conversaciones', 'App\\Controllers\\MensajeriaController', 'cambiarAtencion');
+        $this->addRoute('GET', '/api/mensajeria/usuarios-portal', 'App\\Controllers\\MensajeriaController', 'usuariosPortal');
         $this->addRoute('GET', '/api/mensajeria/mensajes', 'App\\Controllers\\MensajeriaController', 'mensajes');
         $this->addRoute('POST', '/api/mensajeria/mensajes', 'App\\Controllers\\MensajeriaController', 'enviar');
+
+        // Portal del proveedor (chat web). La identidad sale de la sesión; el rol Proveedor solo tiene /portal.
+        $this->addRoute('GET', '/api/portal/chat', 'App\\Controllers\\PortalController', 'leer');
+        $this->addRoute('POST', '/api/portal/chat', 'App\\Controllers\\PortalController', 'escribir');
 
         // Dashboard
         $this->addRoute('GET', '/api/dashboard', 'App\\Controllers\\DashboardController', 'index');

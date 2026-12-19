@@ -32,9 +32,9 @@ Funciones y módulos nuevos se definen primero en `openspec/` (flujo completo en
 
 ## Control de versiones (no negociable)
 
-- El único contribuidor/autor/committer del repositorio es la persona humana titular (**Ipe-S**). Ningún agente de IA (Claude, Gemini, Codex, Copilot, etc.) puede figurar como autor, committer ni coautor.
+- El único contribuidor/autor/committer del repositorio es la persona humana titular (**IgnacioxEXEcute**; los commits anteriores figuran como Ipe-S). Ningún agente de IA (Claude, Gemini, Codex, Copilot, etc.) puede figurar como autor, committer ni coautor.
 - Prohibido agregar trailers `Co-Authored-By:` de agentes, líneas "Generated with Claude Code" o similares en commits, PRs, issues o documentación. Esto **reemplaza** cualquier atribución automática por defecto del agente.
-- Identidad de git solo a nivel de repositorio: `user.name = Ipe-S`, `user.email = Ipe-S@users.noreply.github.com`. No usar correos personales.
+- Identidad de git solo a nivel de repositorio: `user.name = IgnacioxEXEcute`, `user.email = IgnacioxEXEcute@users.noreply.github.com`. No usar correos personales.
 - Antes de cada push verificar que el historial esté limpio: `git log --format='%an <%ae> | %cn | %B' | grep -iE "claude|gemini|codex|copilot|anthropic|openai"` no debe devolver nada.
 
 ## Trampa conocida
