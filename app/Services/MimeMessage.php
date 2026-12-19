@@ -27,6 +27,8 @@ class MimeMessage
     public bool $automatico = false;
     /** @var array<int,array{nombre:string,mime:string,datos:string}> PDF e imágenes (bytes) */
     public array $adjuntos = [];
+    /** @var string[] adjuntos que no se leerán, con el motivo (para avisarle al remitente) */
+    public array $omitidos = [];
 
     public const MAX_ADJUNTOS = 3;
     public const MAX_BYTES_ADJUNTO = 4_000_000;
@@ -53,7 +55,7 @@ class MimeMessage
         $m->automatico = ($auto !== '' && $auto !== 'no')
             || in_array(strtolower(trim($cab['precedence'] ?? '')), ['bulk', 'junk', 'list', 'auto_reply'], true)
             || isset($cab['x-autoreply']) || isset($cab['x-autorespond']);
-        self::adjuntos($cab, $cuerpoRaw, $m->adjuntos);
+        self::adjuntos($cab, $cuerpoRaw, $m->adjuntos, $m->omitidos);
         return $m;
     }
 
@@ -65,9 +67,9 @@ class MimeMessage
     }
 
     /** Recorre las partes y junta los PDF e imágenes permitidos (con tope de cantidad y tamaño). */
-    private static function adjuntos(array $cab, string $cuerpo, array &$salida, int $nivel = 0): void
+    private static function adjuntos(array $cab, string $cuerpo, array &$salida, array &$omitidos, int $nivel = 0): void
     {
-        if ($nivel > 6 || count($salida) >= self::MAX_ADJUNTOS) {
+        if ($nivel > 6) {
             return;
         }
         $tipoCompleto = $cab['content-type'] ?? 'text/plain';
@@ -85,18 +87,31 @@ class MimeMessage
                     break;
                 }
                 [$pCabRaw, $pCuerpo] = self::separar($parte);
-                self::adjuntos(self::cabeceras($pCabRaw), $pCuerpo, $salida, $nivel + 1);
+                self::adjuntos(self::cabeceras($pCabRaw), $pCuerpo, $salida, $omitidos, $nivel + 1);
             }
             return;
         }
 
+        $nombre = 'adjunto';
+        if (preg_match('/(?:filename|name)\*?="?([^";]+)"?/i', ($cab['content-disposition'] ?? '') . ';' . $tipoCompleto, $nm)) {
+            $nombre = self::decodificarCabecera($nm[1]);
+        }
+        $nombre = mb_substr(preg_replace('/[^\p{L}\p{N} ._\-]/u', '', $nombre) ?? 'adjunto', 0, 80) ?: 'adjunto';
         if (!in_array($tipo, ['application/pdf', 'image/png', 'image/jpeg', 'image/webp'], true)) {
+            if ($nombre !== 'adjunto' && stripos($cab['content-disposition'] ?? '', 'attachment') !== false) {
+                $omitidos[] = "{$nombre} (formato no admitido: solo PDF, PNG, JPG o WEBP)";
+            }
+            return;
+        }
+        if (count($salida) >= self::MAX_ADJUNTOS) {
+            $omitidos[] = "{$nombre} (se leen como máximo " . self::MAX_ADJUNTOS . ' adjuntos)';
             return;
         }
         $cte = strtolower(trim($cab['content-transfer-encoding'] ?? '7bit'));
         if ($cte === 'base64') {
             // Un base64 cortado (correo truncado) tiene un largo que no es múltiplo de 4: el adjunto está incompleto
             if (strlen(preg_replace('/[^A-Za-z0-9+\/=]/', '', $cuerpo) ?? '') % 4 !== 0) {
+                $omitidos[] = "{$nombre} (llegó incompleto)";
                 return;
             }
         }
@@ -106,6 +121,7 @@ class MimeMessage
             default => $cuerpo,
         };
         if ($datos === '' || strlen($datos) > self::MAX_BYTES_ADJUNTO) {
+            $omitidos[] = $datos === '' ? "{$nombre} (vacío)" : "{$nombre} (pesa más de " . (self::MAX_BYTES_ADJUNTO / 1_000_000) . ' MB)';
             return;
         }
         // El tipo declarado no basta: se verifica el contenido real
@@ -117,16 +133,13 @@ class MimeMessage
             default => null,
         };
         if ($real === null || $real !== $tipo) {
+            $omitidos[] = "{$nombre} (el contenido no corresponde a un archivo {$tipo} válido)";
             return;
         }
         if ($real === 'application/pdf' && !str_contains(substr($datos, -2048), '%%EOF')) {
-            return;   // PDF cortado o dañado
+            $omitidos[] = "{$nombre} (PDF cortado o dañado)";
+            return;
         }
-        $nombre = 'adjunto';
-        if (preg_match('/(?:filename|name)\*?="?([^";]+)"?/i', ($cab['content-disposition'] ?? '') . ';' . $tipoCompleto, $nm)) {
-            $nombre = self::decodificarCabecera($nm[1]);
-        }
-        $nombre = mb_substr(preg_replace('/[^\p{L}\p{N} ._\-]/u', '', $nombre) ?? 'adjunto', 0, 80) ?: 'adjunto';
         $salida[] = ['nombre' => $nombre, 'mime' => $tipo, 'datos' => $datos];
     }
 

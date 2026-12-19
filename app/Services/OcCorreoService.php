@@ -94,14 +94,20 @@ class OcCorreoService
         }
         $idUsuario = (string) $usuario['IdUsuario'];
 
-        $orq = new OrquestadorService();
-        if (!$orq->puedeEmitir($idUsuario)) {
-            Logger::info('OC por correo: el remitente no puede emitir órdenes', ['usuario' => $idUsuario]);
-            return false;
-        }
+        // Sin verificación de remitente no se contesta nada: responder a una dirección falsificada filtraría qué cuentas existen
         if (!empty($c['exigir_auth']) && !self::autenticado($msg->autenticacion, $msg->de, (string) $c['auth_servidor'])) {
             Logger::warning('OC por correo: correo sin verificación SPF/DKIM descartado', ['usuario' => $idUsuario]);
             Audit::log('OC_CORREO_RECHAZADA', 'Usuario', $idUsuario, ['motivo' => 'sin verificación SPF/DKIM'], 'sistema');
+            return false;
+        }
+        $orq = new OrquestadorService();
+        if (!$orq->puedeEmitir($idUsuario)) {
+            Logger::info('OC por correo: el remitente no puede emitir órdenes', ['usuario' => $idUsuario]);
+            if (!$deContacto && !$msg->automatico && $msg->messageId !== '' && $this->pareceOrden($msg)) {
+                $this->responder($msg, 'No pude ingresar la orden de compra: su usuario no tiene permiso para emitir órdenes (se requiere el rol Comprador). '
+                    . 'Pida a un administrador que se lo asigne, o envíela una persona con ese rol. No se creó ninguna orden.');
+                return true;
+            }
             return false;
         }
         if ($msg->automatico || $msg->messageId === '') {
@@ -123,6 +129,10 @@ class OcCorreoService
         );
         if ($recientes > (int) $c['por_hora_usuario']) {
             $this->cerrar($id, 'IGNORADA', null, 'Límite por hora superado');
+            if ($recientes === (int) $c['por_hora_usuario'] + 1) {   // se avisa una sola vez, no por cada correo excedido
+                $this->responder($msg, 'No pude ingresar su orden: superó el límite de ' . (int) $c['por_hora_usuario']
+                    . ' correos de órdenes por hora. Espere un rato y reenvíela, o ingrésela desde el Orquestador. Los correos siguientes de esta hora se ignorarán sin aviso.');
+            }
             return true;
         }
 
@@ -152,9 +162,12 @@ class OcCorreoService
             return $deContacto ? 'IGNORADA' : 'ERROR';
         }
         $avisoAdj = '';
+        if ($msg->omitidos) {
+            $avisoAdj .= 'No leí estos adjuntos: ' . implode('; ', $msg->omitidos) . ". ";
+        }
         if ($adjuntos && !$ia->disponible(true)) {
             $adjuntos = [];
-            $avisoAdj = 'Los adjuntos no se leyeron porque la lectura de documentos no está configurada. ';
+            $avisoAdj .= 'Los adjuntos no se leyeron porque la lectura de documentos no está configurada. ';
         }
 
         $destinatarios = array_values(array_diff(array_unique(array_merge($msg->para, $msg->cc)), [strtolower((string) $this->cfg['email']['usuario'])]));
@@ -180,7 +193,12 @@ class OcCorreoService
         }
         if (empty($j['esOrdenDeCompra'])) {
             $this->cerrar($id, 'IGNORADA', null, 'El correo no contiene una orden de compra');
-            return 'IGNORADA';   // no se contesta: un correo cualquiera con copia al sistema no debe generar ruido
+            // Un correo cualquiera con copia al sistema no genera ruido; pero si traía adjuntos o hablaba de una orden, se explica
+            if (!$deContacto && ($adjuntos || $msg->omitidos || $this->pareceOrden($msg))) {
+                $this->responder($msg, $avisoAdj . 'No pude ingresar la orden: no encontré en el correo ni en sus adjuntos los datos de una orden de compra '
+                    . '(obra, proveedor, productos y cantidades). Revise el contenido y reenvíelo, o ingrésela desde el Orquestador. No se creó ninguna orden.');
+            }
+            return 'IGNORADA';
         }
 
         $oc = is_array($j['oc'] ?? null) ? $j['oc'] : [];
@@ -201,7 +219,7 @@ class OcCorreoService
         }
         if ($r['estado'] === 'BORRADOR') {
             $this->cerrar($id, 'CREADA', (int) $r['idOrden'], 'Creada en borrador: ' . mb_substr(implode('; ', $r['faltan']), 0, 500));
-            $this->responder($msg, "Creé la orden {$r['numeroOC']} en borrador ({$r['resumen']}), pero no pudo pasar a aprobación: " . implode('; ', $r['faltan']) . '. Revísela en Pedidos.');
+            $this->responder($msg, $avisoAdj . "Creé la orden {$r['numeroOC']} en borrador ({$r['resumen']}), pero no pudo pasar a aprobación: " . implode('; ', $r['faltan']) . '. Revísela en Pedidos.');
             return 'CREADA';
         }
         $this->cerrar($id, 'CREADA', (int) $r['idOrden'], $r['numeroOC']);
@@ -211,6 +229,13 @@ class OcCorreoService
         }
         $this->responder($msg, $texto . "\n\nQuien la apruebe verá la orden en Pedidos. Usted no puede aprobar su propia orden.");
         return 'CREADA';
+    }
+
+    /** ¿El correo habla de una orden de compra (adjunto o texto)? Evita contestar a cualquier correo en copia. */
+    private function pareceOrden(MimeMessage $msg): bool
+    {
+        return $msg->adjuntos || $msg->omitidos
+            || preg_match('/\b(orden(es)?\s+de\s+compra|OC[-\s]?\d*)\b/iu', $msg->asunto . ' ' . mb_substr($msg->cuerpo, 0, 2000)) === 1;
     }
 
     /** @return array<int,array> contactos registrados cuyo correo está entre los destinatarios */
