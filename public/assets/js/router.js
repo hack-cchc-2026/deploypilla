@@ -11,6 +11,7 @@
 const SGR_Router = {
     // Mapeo de rutas a módulos JS
     modules: {
+        '/correo-ai': () => CorreoAI.init(),
         '/admin/modulos': () => SGR_Modulos.init(),
         '/admin/usuarios': () => SGR_Usuarios.init(),
         '/admin/roles': () => SGR_Roles.init(),
@@ -19,11 +20,16 @@ const SGR_Router = {
         '/pedidos': () => SGR_Pedidos.init('pedidos'),
         '/proveedores': () => SGR_Pedidos.init('proveedores'),
         '/mensajeria': () => SGR_Mensajeria.init(),
+        '/pedidos': () => SGR_Pedidos.init(),
+        '/orquestador': () => SGR_Orquestador.init(),
+        '/proveedores': () => SGR_Proveedores.init(),
+        '/obras': () => SGR_Obras.init(),
         '/portal': () => SGR_Portal.init(),
     },
 
     // Mapeo de rutas a archivos JS (carga perezosa)
     scriptMap: {
+        '/correo-ai': '/assets/js/modules/correo-ai.js',
         '/admin/modulos': '/assets/js/modules/modulos.js',
         '/admin/usuarios': '/assets/js/modules/usuarios.js',
         '/admin/roles': '/assets/js/modules/roles.js',
@@ -31,6 +37,10 @@ const SGR_Router = {
         '/pedidos': '/assets/js/modules/pedidos.js',
         '/proveedores': '/assets/js/modules/pedidos.js',
         '/mensajeria': '/assets/js/modules/mensajeria.js',
+        '/pedidos': '/assets/js/modules/pedidos.js',
+        '/orquestador': '/assets/js/modules/orquestador.js',
+        '/proveedores': '/assets/js/modules/proveedores.js',
+        '/obras': '/assets/js/modules/obras.js',
         '/portal': '/assets/js/modules/portal.js',
     },
 
@@ -171,6 +181,19 @@ const SGR_Router = {
             </div>
         `;
 
+        if (SGR.hasPermission('/correo-ai','GET')) {
+            const aviso = document.createElement('button');
+            aviso.className = 'btn btn-secondary';
+            aviso.textContent = 'Correo y revisión';
+            aviso.onclick = () => SGR.navigate('/correo-ai','/api/correo-ai');
+            contentEl.prepend(aviso);
+            const actualizar = async () => {
+                const r=await SGR.api('/api/correo-ai?resumen=1');
+                if (r?.success) aviso.textContent = `Correo · ${r.data.Pendientes} por revisar · ${r.data.alertas.length} pedidos con alertas`;
+            };
+            actualizar();
+            const timer=setInterval(() => aviso.isConnected ? actualizar() : clearInterval(timer),30000);
+        }
         if (typeof lucide !== 'undefined') lucide.createIcons();
 
         try {

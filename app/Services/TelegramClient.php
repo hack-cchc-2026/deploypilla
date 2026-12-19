@@ -65,6 +65,11 @@ class TelegramClient
             CURLOPT_SSL_VERIFYHOST => 2,
         ]);
         $cuerpo = curl_exec($ch);
+        // Reintentar solo si no hubo conexión. Un timeout podría duplicar un envío.
+        if (in_array(curl_errno($ch), [CURLE_COULDNT_CONNECT, CURLE_COULDNT_RESOLVE_HOST], true)) {
+            usleep(500000);
+            $cuerpo = curl_exec($ch);
+        }
         $errno  = curl_errno($ch);
         $http   = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
         curl_close($ch);

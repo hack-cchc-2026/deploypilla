@@ -24,3 +24,6 @@ public/assets/uploads/*
 
 # Certificados HTTPS internos — incluyen claves privadas
 docker/certs/
+
+agent/__pycache__/
+storage/correo-ai/

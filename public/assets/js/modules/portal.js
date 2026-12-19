@@ -92,11 +92,35 @@ const SGR_Portal = {
         if (d.mensajes.length) {
             document.getElementById('portal-vacio')?.remove();
             const abajo = caja.scrollHeight - caja.scrollTop - caja.clientHeight < 80;
-            caja.insertAdjacentHTML('beforeend', d.mensajes.map(m => this.burbuja(m)).join(''));
+            const html = d.mensajes.map(m => this.burbuja(m)).join('');
+            const ind = document.getElementById('portal-escribiendo');
+            if (ind) ind.insertAdjacentHTML('beforebegin', html); else caja.insertAdjacentHTML('beforeend', html);
             this.ultimoId = d.mensajes[d.mensajes.length - 1].id;
             if (primera || abajo) caja.scrollTop = caja.scrollHeight;
         }
+        this.pintarEscribiendo(!!d.escribiendo);
         return true;
+    },
+
+    /** Burbuja "el asistente está escribiendo" (tres puntos), siempre al final del chat. */
+    pintarEscribiendo(visible) {
+        const caja = document.getElementById('portal-mensajes');
+        if (!caja) return;
+        let el = document.getElementById('portal-escribiendo');
+        if (!visible) {
+            el?.remove();
+            return;
+        }
+        const abajo = caja.scrollHeight - caja.scrollTop - caja.clientHeight < 80;
+        if (!el) {
+            document.getElementById('portal-vacio')?.remove();
+            caja.insertAdjacentHTML('beforeend', `
+            <div class="msj-msg entrante" id="portal-escribiendo" role="status" aria-label="El asistente está escribiendo">
+                <div class="msj-msg-meta">Asistente</div>
+                <div class="msj-msg-cuerpo msj-escribiendo"><span></span><span></span><span></span></div>
+            </div>`);
+        }
+        if (abajo) caja.scrollTop = caja.scrollHeight;
     },
 
     pintarEstado(d) {

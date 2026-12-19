@@ -1,0 +1,84 @@
+/* ObraSync - Página de enlace de acción (celular): check, chat y voz */
+:root { --p: #2563eb; --p-oscuro: #1d4ed8; --ok: #16a34a; --ok-claro: #dcfce7; --warn: #d97706; --warn-claro: #fef3c7;
+        --err: #dc2626; --err-claro: #fee2e2; --g50: #f9fafb; --g100: #f3f4f6; --g200: #e5e7eb; --g500: #6b7280; --g700: #374151; --g900: #111827; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--g100); color: var(--g900); min-height: 100vh; }
+.en-raiz { max-width: 560px; margin: 0 auto; padding: 0 0 40px; }
+.en-cab { background: var(--p); color: #fff; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 5; }
+.en-cab strong { font-size: 1.1rem; }
+.en-cab small { opacity: .9; }
+.en-card { background: #fff; margin: 12px; border-radius: 14px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+.en-cargando, .en-vacio { text-align: center; padding: 60px 24px; color: var(--g500); }
+.en-titulo { font-size: 1.35rem; font-weight: 700; }
+.en-sub { color: var(--g500); font-size: .9rem; margin-top: 2px; }
+.en-fila { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 4px; }
+.en-badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: .78rem; font-weight: 600; background: #dbeafe; color: var(--p-oscuro); }
+.en-badge.ok { background: var(--ok-claro); color: #166534; }
+.en-badge.warn { background: var(--warn-claro); color: #92400e; }
+.en-badge.err { background: var(--err-claro); color: #991b1b; }
+.en-datos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; font-size: .88rem; }
+.en-datos small { display: block; color: var(--g500); font-size: .72rem; text-transform: uppercase; letter-spacing: .03em; }
+.en-alerta { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--warn-claro); font-size: .86rem; }
+.en-alerta.critica { background: var(--err-claro); }
+.en-check { width: 100%; border: 0; border-radius: 18px; background: var(--ok); color: #fff; padding: 22px 16px; font-size: 1.2rem; font-weight: 700;
+            display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; margin-top: 10px; min-height: 120px; }
+.en-check .en-tic { font-size: 2.6rem; line-height: 1; }
+.en-check.confirmar { background: var(--warn); }
+.en-check:disabled { opacity: .6; }
+.en-select { width: 100%; padding: 14px; border-radius: 12px; border: 1px solid var(--g200); font-size: 1rem; margin-top: 8px; background: #fff; }
+.en-ayuda { font-size: .85rem; color: var(--g500); margin-top: 8px; line-height: 1.4; }
+.en-btn { border: 0; border-radius: 12px; padding: 12px 16px; font-size: .95rem; font-weight: 600; cursor: pointer; background: var(--g100); color: var(--g700); }
+.en-btn.p { background: var(--p); color: #fff; }
+.en-btn.ok { background: var(--ok); color: #fff; }
+.en-btn.sec { background: var(--g100); }
+.en-btn:disabled { opacity: .5; }
+/* chat */
+.en-chat { display: flex; flex-direction: column; gap: 10px; }
+.en-msgs { display: flex; flex-direction: column; gap: 8px; max-height: 46vh; overflow-y: auto; padding: 4px 2px; }
+.en-msg { max-width: 88%; padding: 10px 13px; border-radius: 14px; font-size: .95rem; line-height: 1.4; white-space: pre-wrap; word-break: break-word; }
+.en-msg.yo { align-self: flex-end; background: var(--p); color: #fff; border-bottom-right-radius: 4px; }
+.en-msg.bot { align-self: flex-start; background: var(--g100); border-bottom-left-radius: 4px; }
+.en-entrada { display: flex; gap: 8px; align-items: flex-end; }
+.en-entrada textarea { flex: 1; resize: none; border: 1px solid var(--g200); border-radius: 12px; padding: 11px; font: inherit; min-height: 46px; }
+.en-mic { width: 56px; height: 56px; border-radius: 50%; border: 0; background: var(--p); color: #fff; font-size: 1.5rem; cursor: pointer; flex-shrink: 0; }
+.en-mic.escuchando { background: var(--err); animation: pulso 1s infinite; }
+@keyframes pulso { 50% { box-shadow: 0 0 0 10px rgba(220,38,38,.2); } }
+.en-herr { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.en-propuesta { border: 2px solid var(--p); border-radius: 12px; padding: 12px; background: #eff6ff; }
+.en-propuesta .en-fila { margin-top: 10px; }
+.en-linea { list-style: none; font-size: .85rem; }
+.en-linea li { padding: 8px 0; border-bottom: 1px solid var(--g100); }
+.en-linea li:last-child { border-bottom: 0; }
+.en-linea small { color: var(--g500); display: block; }
+.en-exito { background: var(--ok-claro); color: #166534; text-align: center; padding: 14px; border-radius: 12px; font-weight: 600; margin-bottom: 8px; }
+.en-error { background: var(--err-claro); color: #991b1b; padding: 10px 12px; border-radius: 10px; font-size: .88rem; margin-top: 8px; }
+h3.en-h { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--g500); margin-bottom: 8px; }
+.en-voz-estado { min-height: 22px; font-size: .9rem; font-weight: 600; color: var(--p-oscuro); text-align: center; }
+
+/* Orquestador conversacional (órdenes de compra) */
+.or-chat { display: flex; flex-direction: column; gap: 10px; }
+.or-chat .en-msgs { max-height: 44vh; min-height: 160px; }
+.or-sugerencias { display: flex; flex-wrap: wrap; gap: 8px; }
+.or-sugerencias .en-btn { font-size: .85rem; }
+.or-tarjeta { border: 2px solid var(--p); border-radius: 12px; padding: 12px; background: #eff6ff; font-size: .9rem; }
+.or-tarjeta h4 { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--p-oscuro); margin-bottom: 8px; }
+.or-campos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.or-campos small { display: block; color: var(--g500); font-size: .7rem; text-transform: uppercase; }
+.or-campos .vacio { color: var(--err); font-style: italic; }
+.or-items { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: .85rem; }
+.or-items th, .or-items td { text-align: left; padding: 5px 4px; border-bottom: 1px solid var(--g200); }
+.or-items td:last-child, .or-items th:last-child { text-align: right; }
+.or-faltan { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--warn-claro); color: #92400e; font-size: .85rem; }
+.or-aviso { margin-top: 6px; font-size: .82rem; color: var(--g700); }
+.or-confirmar { display: flex; gap: 8px; margin-top: 12px; }
+.or-confirmar .en-btn { flex: 1; padding: 14px; }
+
+/* Orden de compra asociada al enlace del orquestador */
+.or-orden { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
+.or-orden:empty { display: none; }
+.or-orden-num { font-weight: 700; font-size: 1.05rem; letter-spacing: 0.2px; }
+.or-orden-est { font-size: 0.75rem; padding: 2px 9px; border-radius: 999px; background: #e5e7eb; color: #374151; }
+.or-orden-est.res { background: #dbeafe; color: #1d4ed8; }
+.or-orden-est.edit { background: #fef3c7; color: #92400e; }
+.or-orden-est.cerrada { background: #dcfce7; color: #166534; }
+.or-orden small { color: #6b7280; width: 100%; }

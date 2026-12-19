@@ -39,6 +39,18 @@ class Router
         '/',
         // Confirmación de consultas de seguimiento: la autorización es el token de un solo uso
         '/seguimiento/confirmar',
+        // Orquestador por enlace: la credencial es el token del enlace (ver EnlaceController)
+        '/api/enlace/estado',
+        '/api/enlace/chat',
+        '/api/enlace/accion',
+        '/api/enlace/hablar',
+        '/api/enlace/escuchar',
+        // Orquestador conversacional por enlace (la credencial es el token del enlace)
+        '/api/orquestador/estado',
+        '/api/orquestador/chat',
+        '/api/orquestador/accion',
+        '/api/orquestador/hablar',
+        '/api/orquestador/escuchar',
     ];
 
     /**
@@ -142,6 +154,64 @@ class Router
         $this->addRoute('GET', '/api/mensajeria/mensajes', 'App\\Controllers\\MensajeriaController', 'mensajes');
         $this->addRoute('POST', '/api/mensajeria/mensajes', 'App\\Controllers\\MensajeriaController', 'enviar');
 
+        $this->addRoute('GET', '/api/correo-ai', 'App\\Controllers\\CorreoAIController', 'index');
+        $this->addRoute('POST', '/api/correo-ai', 'App\\Controllers\\CorreoAIController', 'revisar');
+        // Pedidos (trazabilidad de órdenes de compra). Las subrutas heredan el permiso del módulo /pedidos
+        // por prefijo (RBACMiddleware); ninguna es pública ni auth-only. La visibilidad por fila y la
+        // transición permitida para el rol se verifican además en PedidosService (403).
+        $this->addRoute('GET', '/api/pedidos', 'App\\Controllers\\PedidosController', 'index');
+        $this->addRoute('POST', '/api/pedidos', 'App\\Controllers\\PedidosController', 'store');
+        $this->addRoute('PUT', '/api/pedidos', 'App\\Controllers\\PedidosController', 'update');
+        $this->addRoute('GET', '/api/pedidos/detalle', 'App\\Controllers\\PedidosController', 'detalle');
+        $this->addRoute('GET', '/api/pedidos/catalogos', 'App\\Controllers\\PedidosController', 'catalogos');
+        $this->addRoute('GET', '/api/pedidos/indicadores', 'App\\Controllers\\PedidosController', 'indicadores');
+        $this->addRoute('POST', '/api/pedidos/transicion', 'App\\Controllers\\PedidosController', 'transicion');
+        $this->addRoute('POST', '/api/pedidos/interpretar', 'App\\Controllers\\PedidosController', 'interpretar');
+        $this->addRoute('POST', '/api/pedidos/obras', 'App\\Controllers\\PedidosController', 'crearObra');
+        $this->addRoute('GET', '/api/pedidos/enlace/destinatarios', 'App\\Controllers\\PedidosController', 'enlaceDestinatarios');
+        $this->addRoute('POST', '/api/pedidos/enlace', 'App\\Controllers\\PedidosController', 'enlace');
+        // Alta de proveedores por voz (Comprador y administrador; la cuenta de acceso solo la crea un administrador)
+        $this->addRoute('POST', '/api/pedidos/proveedores/interpretar', 'App\\Controllers\\PedidosController', 'proveedorInterpretar');
+        $this->addRoute('POST', '/api/pedidos/proveedores', 'App\\Controllers\\PedidosController', 'proveedorCrear');
+        $this->addRoute('POST', '/api/pedidos/voz/hablar', 'App\\Controllers\\PedidosController', 'vozHablar');
+        $this->addRoute('POST', '/api/pedidos/voz/escuchar', 'App\\Controllers\\PedidosController', 'vozEscuchar');
+
+        // Orquestador por enlace (check / chat / voz): PÚBLICO, con el token del enlace como credencial.
+        // La página es siempre la misma (no revela si el token es válido); las acciones validan el token.
+        $this->addRoute('GET', '/o/{token}', 'App\\Controllers\\EnlaceController', 'pagina');
+        $this->addRoute('POST', '/api/enlace/estado', 'App\\Controllers\\EnlaceController', 'estado');
+        $this->addRoute('POST', '/api/enlace/chat', 'App\\Controllers\\EnlaceController', 'chat');
+        $this->addRoute('POST', '/api/enlace/accion', 'App\\Controllers\\EnlaceController', 'accion');
+        $this->addRoute('POST', '/api/enlace/hablar', 'App\\Controllers\\EnlaceController', 'hablar');
+        $this->addRoute('POST', '/api/enlace/escuchar', 'App\\Controllers\\EnlaceController', 'escuchar');
+
+        // Orquestador (órdenes de compra por conversación). Gestión: protegida por RBAC sobre /orquestador
+        // (administrador y Comprador). Uso del enlace: PÚBLICO, con el token del enlace como credencial.
+        $this->addRoute('GET', '/api/orquestador', 'App\\Controllers\\OrquestadorController', 'index');
+        $this->addRoute('DELETE', '/api/orquestador', 'App\\Controllers\\OrquestadorController', 'revocar');
+        $this->addRoute('POST', '/api/orquestador/enlace', 'App\\Controllers\\OrquestadorController', 'emitir');
+        $this->addRoute('GET', '/api/orquestador/abrir', 'App\\Controllers\\OrquestadorController', 'abrir');
+        $this->addRoute('GET', '/api/orquestador/ordenes', 'App\\Controllers\\OrquestadorController', 'ordenes');
+        $this->addRoute('GET', '/c/{token}', 'App\\Controllers\\OrquestadorController', 'pagina');
+        $this->addRoute('POST', '/api/orquestador/estado', 'App\\Controllers\\OrquestadorController', 'estado');
+        $this->addRoute('POST', '/api/orquestador/chat', 'App\\Controllers\\OrquestadorController', 'chat');
+        $this->addRoute('POST', '/api/orquestador/accion', 'App\\Controllers\\OrquestadorController', 'accion');
+        $this->addRoute('POST', '/api/orquestador/hablar', 'App\\Controllers\\OrquestadorController', 'hablar');
+        $this->addRoute('POST', '/api/orquestador/escuchar', 'App\\Controllers\\OrquestadorController', 'escuchar');
+
+        // Proveedores (administración de la ficha). Protegidas por RBAC sobre /proveedores
+        $this->addRoute('GET', '/api/proveedores', 'App\\Controllers\\ProveedoresController', 'index');
+        $this->addRoute('POST', '/api/proveedores', 'App\\Controllers\\ProveedoresController', 'crear');
+        $this->addRoute('PUT', '/api/proveedores', 'App\\Controllers\\ProveedoresController', 'actualizar');
+        $this->addRoute('DELETE', '/api/proveedores', 'App\\Controllers\\ProveedoresController', 'baja');
+
+        // Obras y sus ventanas de entrega. Protegidas por RBAC sobre /obras
+        $this->addRoute('GET', '/api/obras', 'App\\Controllers\\ObrasController', 'index');
+        $this->addRoute('GET', '/api/obras/calendario', 'App\\Controllers\\ObrasController', 'calendario');
+        $this->addRoute('POST', '/api/obras', 'App\\Controllers\\ObrasController', 'crear');
+        $this->addRoute('PUT', '/api/obras', 'App\\Controllers\\ObrasController', 'actualizar');
+        $this->addRoute('DELETE', '/api/obras', 'App\\Controllers\\ObrasController', 'baja');
+
         // Portal del proveedor (chat web). La identidad sale de la sesión; el rol Proveedor solo tiene /portal.
         $this->addRoute('GET', '/api/portal/chat', 'App\\Controllers\\PortalController', 'leer');
         $this->addRoute('POST', '/api/portal/chat', 'App\\Controllers\\PortalController', 'escribir');
@@ -240,6 +310,10 @@ class Router
      */
     private function isPublicRoute(string $path): bool
     {
+        // Página del enlace de acción: /o/{token} (el token se valida en las llamadas a /api/enlace/*)
+        if (str_starts_with($path, '/o/') || str_starts_with($path, '/c/')) {
+            return true;
+        }
         foreach ($this->publicRoutes as $publicPath) {
             if ($path === $publicPath) {
                 return true;

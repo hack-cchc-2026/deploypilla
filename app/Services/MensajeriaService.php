@@ -398,6 +398,8 @@ class MensajeriaService
             'contacto'    => ['nombre' => $ctx['contacto']['Nombre'], 'organizacion' => $ctx['contacto']['Organizacion']],
             'atencion'    => $ctx['atencion'],
             'agenteActivo' => (bool) $this->cfg['agente']['habilitado'],
+            'escribiendo' => $ctx['idConversacion'] && $this->cfg['agente']['habilitado']
+                             ? $this->model->agenteEscribiendo($ctx['idConversacion']) : false,
             'mensajes'    => $mensajes,
         ];
     }
@@ -474,8 +476,15 @@ class MensajeriaService
 
             try {
                 $contacto = $this->model->contacto((int) $conv['IdContacto']);
+                // Solo los pedidos del PROPIO proveedor de la conversación (nunca de otros)
+                $pedidos = '';
+                try {
+                    $pedidos = (new PedidosService())->resumenParaAgente((int) $conv['IdContacto']);
+                } catch (\Throwable $e) {
+                    Logger::warning('El agente continúa sin contexto de pedidos', ['error' => $e->getMessage()]);
+                }
                 $texto = $agente->responder(
-                    AgenteService::instrucciones((string) $conv['ContactoNombre'], $contacto['Organizacion'] ?? null),
+                    AgenteService::instrucciones((string) $conv['ContactoNombre'], $contacto['Organizacion'] ?? null, $pedidos),
                     $historial
                 );
                 // Si una persona tomó la conversación mientras el agente pensaba, no se responde
@@ -741,6 +750,15 @@ class MensajeriaService
             return false;
         }
 
+        // Solo consultas privadas de la cuenta vinculada. Los demás chats conservan Mensajería.
+        if ($chatId > 0 && (int)($m['from']['id'] ?? 0) === $chatId && empty($m['from']['is_bot'])) {
+            $respuesta = ConsultaPedidosChat::telegram($chatId, $texto);
+            if ($respuesta !== null) {
+                $tg->enviarMensaje($chatId, $respuesta);
+                return true;
+            }
+        }
+
         // /start <codigo>: vincula el chat con un contacto
         if (preg_match('#^/start(?:@\w+)?(?:\s+(\S+))?$#u', $texto, $mm)) {
             $codigo = $mm[1] ?? '';
@@ -753,7 +771,7 @@ class MensajeriaService
                     $tg->enviarMensaje($chatId, 'El código no es válido o venció. Pide uno nuevo.');
                 }
             } else {
-                $tg->enviarMensaje($chatId, 'Hola. Para vincular tu cuenta envía /start seguido del código que te entregaron.');
+                $tg->enviarMensaje($chatId, "Este chat todavía no está autorizado para consultar pedidos. Tu ID es {$chatId}. Confírmalo con el administrador de ObraSync. Si eres proveedor y tienes un código de contacto, usa /start seguido del código.");
             }
             return false;
         }
