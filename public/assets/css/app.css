@@ -2616,3 +2616,45 @@ button[disabled] {
 .portal-chat { max-width: 820px; margin: 0 auto; }
 .portal-aviso { padding: 8px 16px; font-size: 0.8rem; color: var(--gray-500); background: var(--gray-50); border-bottom: 1px solid var(--gray-200); }
 .portal-mensajes { min-height: 360px; max-height: 60vh; }
+
+/* Pedidos (trazabilidad de órdenes de compra) */
+#ped-root .text-right { text-align: right; }
+.ped-acciones { display: flex; gap: 8px; flex-wrap: wrap; }
+.ped-kpi { cursor: pointer; }
+.ped-kpi:hover { border-color: var(--primary); }
+.ped-filtros { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 12px 0; }
+.ped-filtros .form-control { width: auto; min-width: 170px; }
+.ped-check { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; color: var(--gray-600); cursor: pointer; }
+.ped-fila { cursor: pointer; }
+.ped-fila:hover { background: var(--gray-50); }
+.ped-modal-ancho { max-width: 880px; width: 96vw; }
+.ped-modal-ancho .modal-body { max-height: 74vh; overflow-y: auto; }
+.ped-cab { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.ped-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin: 12px 0; }
+.ped-grid small, .ped-obs small { color: var(--gray-500); }
+.ped-sub { margin: 18px 0 8px; font-size: 0.95rem; color: var(--gray-700); }
+.ped-sub small { font-weight: 400; color: var(--gray-500); }
+.ped-ayuda { font-size: 0.82rem; color: var(--gray-500); margin: 4px 0 10px; }
+.ped-botones { display: flex; gap: 8px; flex-wrap: wrap; }
+.ped-alertas { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.ped-alerta { padding: 8px 12px; border-radius: 8px; background: var(--warning-light); color: var(--gray-800); font-size: 0.85rem; display: flex; gap: 8px; align-items: flex-start; }
+.ped-alerta.es-critica { background: var(--danger-light); }
+.ped-propuesta { padding: 10px 12px; border: 1px dashed var(--primary); border-radius: 8px; background: var(--primary-light); font-size: 0.86rem; display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.ped-form { margin-top: 8px; padding: 12px 14px; border: 1px solid var(--gray-200); border-radius: 10px; background: var(--gray-50); }
+.ped-errores { color: var(--danger); font-size: 0.85rem; margin: 6px 0; }
+.ped-errores ul { margin: 4px 0 0 18px; }
+.ped-evidencia { margin: 8px 0 12px; }
+.ped-evidencia summary { cursor: pointer; font-size: 0.85rem; color: var(--gray-600); }
+.ped-evi-grid, .ped-grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 14px; margin-top: 8px; }
+.ped-obra-nueva { display: flex; gap: 6px; margin-top: 6px; }
+.ped-cant { width: 110px; }
+/* Línea de tiempo */
+.ped-tl { list-style: none; margin: 0; padding: 0 0 0 6px; border-left: 2px solid var(--gray-200); }
+.ped-tl-item { position: relative; padding: 0 0 14px 18px; }
+.ped-tl-punto { position: absolute; left: -7px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: var(--primary); }
+.ped-tl-titulo { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.ped-tl-titulo small, .ped-tl-meta { color: var(--gray-500); font-size: 0.78rem; }
+.ped-tl-obs { margin-top: 3px; font-size: 0.88rem; white-space: pre-wrap; word-break: break-word; }
+.ped-voz-estado { min-height: 20px; font-size: 0.85rem; font-weight: 600; color: var(--primary); text-align: center; margin: 6px 0; }
+.ped-prov-entrada { display: flex; gap: 8px; align-items: flex-end; margin-top: 8px; }
+.ped-prov-entrada textarea { flex: 1; resize: none; }

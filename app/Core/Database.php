@@ -269,6 +269,14 @@ class Database
             'prc.Conversaciones'            => 'IdConversacion',
             'prc.Mensajes'                  => 'IdMensaje',
             'prc.EstadoSincronizacion'      => 'IdEstadoSincronizacion',
+            // Módulo pedidos (schema prc)
+            'prc.Obras'                     => 'IdObra',
+            'prc.OrdenesCompra'             => 'IdOrdenCompra',
+            'prc.OrdenesCompraDetalle'      => 'IdOrdenCompraDetalle',
+            'prc.PedidosEventos'            => 'IdPedidoEvento',
+            'prc.PedidosTransiciones'       => 'IdPedidoTransicion',
+            'prc.PedidosAlertas'            => 'IdPedidoAlerta',
+            'prc.PedidosEnlaces'            => 'IdPedidoEnlace',
         ];
 
         return $pkMap[$table] ?? 'id';

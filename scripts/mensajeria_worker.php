@@ -6,6 +6,9 @@
  *   1. Envía los mensajes en cola (correo por SMTP, Telegram por su API).
  *   2. Cada N segundos lee correos nuevos por IMAP.
  *   3. Consulta Telegram (long polling) y guarda lo recibido.
+ *   4. Responde el chat web con el agente de IA (Ollama u OpenRouter).
+ *   5. Cada minuto evalúa las alertas de pedidos (atraso, ETA, inactividad) y avisa a los proveedores.
+ *      Las alertas son reglas deterministas: funcionan aunque el agente de IA esté apagado.
  *
  * Uso:
  *   php scripts/mensajeria_worker.php          # bucle continuo (servicio `mensajeria_worker`)
@@ -27,6 +30,7 @@ require_once BASE_PATH . '/app/Core/Autoloader.php';
 
 use App\Core\Logger;
 use App\Services\MensajeriaService;
+use App\Services\PedidosService;
 
 $_SESSION = []; // Audit::log lee la sesión; en CLI no hay usuario autenticado
 
@@ -51,12 +55,15 @@ $canales  = $svc->canalesHabilitados();
 $intervaloImap = max(10, (int) $cfg['cola']['imap_intervalo_seg']);
 $ultimoImap    = 0;
 $fallosDb      = 0;
+$pedidos       = new PedidosService();
+$intervaloAlertas = max(30, (int) $pedidos->config()['alertas_intervalo_seg']);
+$ultimoAlertas = 0;
 
 salida('Worker de mensajería iniciado. Correo: ' . ($canales['EMAIL'] ? 'habilitado' : 'DESHABILITADO')
     . ' · Telegram: ' . ($canales['TELEGRAM'] ? 'habilitado' : 'DESHABILITADO')
     . ' · Agente: ' . ($canales['AGENTE'] ? 'habilitado' : 'DESHABILITADO'));
 if (!$canales['EMAIL'] && !$canales['TELEGRAM'] && !$canales['AGENTE']) {
-    salida('Nada configurado (MAIL_*, TELEGRAM_BOT_TOKEN, ANTHROPIC_API_KEY). Esperando configuración...');
+    salida('Canales sin configurar (MAIL_*, TELEGRAM_BOT_TOKEN, LLM_*). Solo se evalúan las alertas de pedidos.');
 }
 
 do {
@@ -85,6 +92,19 @@ do {
             Logger::exception($e, ['origen' => 'worker.agente']);
             salida('Error en el agente: ' . ($e instanceof \RuntimeException ? $e->getMessage() : 'error interno'));
         }
+    }
+
+    if (time() - $ultimoAlertas >= $intervaloAlertas || $unaVez) {
+        try {
+            $n = $pedidos->procesarAlertas();
+            if ($n > 0) {
+                salida("Pedidos: {$n} alerta(s) nueva(s)");
+            }
+        } catch (\Throwable $e) {
+            Logger::exception($e, ['origen' => 'worker.pedidos']);
+            salida('Error al evaluar alertas de pedidos: ' . ($e instanceof \RuntimeException ? $e->getMessage() : 'error interno'));
+        }
+        $ultimoAlertas = time();
     }
 
     if ($canales['EMAIL'] && (time() - $ultimoImap >= $intervaloImap || $unaVez)) {
