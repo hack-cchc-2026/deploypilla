@@ -54,3 +54,21 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-
 .en-error { background: var(--err-claro); color: #991b1b; padding: 10px 12px; border-radius: 10px; font-size: .88rem; margin-top: 8px; }
 h3.en-h { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--g500); margin-bottom: 8px; }
 .en-voz-estado { min-height: 22px; font-size: .9rem; font-weight: 600; color: var(--p-oscuro); text-align: center; }
+
+/* Orquestador conversacional (órdenes de compra) */
+.or-chat { display: flex; flex-direction: column; gap: 10px; }
+.or-chat .en-msgs { max-height: 44vh; min-height: 160px; }
+.or-sugerencias { display: flex; flex-wrap: wrap; gap: 8px; }
+.or-sugerencias .en-btn { font-size: .85rem; }
+.or-tarjeta { border: 2px solid var(--p); border-radius: 12px; padding: 12px; background: #eff6ff; font-size: .9rem; }
+.or-tarjeta h4 { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--p-oscuro); margin-bottom: 8px; }
+.or-campos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.or-campos small { display: block; color: var(--g500); font-size: .7rem; text-transform: uppercase; }
+.or-campos .vacio { color: var(--err); font-style: italic; }
+.or-items { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: .85rem; }
+.or-items th, .or-items td { text-align: left; padding: 5px 4px; border-bottom: 1px solid var(--g200); }
+.or-items td:last-child, .or-items th:last-child { text-align: right; }
+.or-faltan { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--warn-claro); color: #92400e; font-size: .85rem; }
+.or-aviso { margin-top: 6px; font-size: .82rem; color: var(--g700); }
+.or-confirmar { display: flex; gap: 8px; margin-top: 12px; }
+.or-confirmar .en-btn { flex: 1; padding: 14px; }

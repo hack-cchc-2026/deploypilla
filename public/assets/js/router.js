@@ -18,6 +18,7 @@ const SGR_Router = {
         '/auditoria': () => SGR_Auditoria.init(),
         '/mensajeria': () => SGR_Mensajeria.init(),
         '/pedidos': () => SGR_Pedidos.init(),
+        '/orquestador': () => SGR_Orquestador.init(),
         '/portal': () => SGR_Portal.init(),
     },
 
@@ -29,6 +30,7 @@ const SGR_Router = {
         '/auditoria': '/assets/js/modules/auditoria.js',
         '/mensajeria': '/assets/js/modules/mensajeria.js',
         '/pedidos': '/assets/js/modules/pedidos.js',
+        '/orquestador': '/assets/js/modules/orquestador.js',
         '/portal': '/assets/js/modules/portal.js',
     },
 
