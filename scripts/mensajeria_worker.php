@@ -56,7 +56,7 @@ salida('Worker de mensajería iniciado. Correo: ' . ($canales['EMAIL'] ? 'habili
     . ' · Telegram: ' . ($canales['TELEGRAM'] ? 'habilitado' : 'DESHABILITADO')
     . ' · Agente: ' . ($canales['AGENTE'] ? 'habilitado' : 'DESHABILITADO'));
 if (!$canales['EMAIL'] && !$canales['TELEGRAM'] && !$canales['AGENTE']) {
-    salida('Nada configurado (MAIL_*, TELEGRAM_BOT_TOKEN, ANTHROPIC_API_KEY). Esperando configuración...');
+    salida('Nada configurado (MAIL_*, TELEGRAM_BOT_TOKEN, GEMINI_API_KEY / ANTHROPIC_API_KEY). Esperando configuración...');
 }
 
 do {

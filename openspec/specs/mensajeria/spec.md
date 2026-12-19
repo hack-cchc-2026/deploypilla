@@ -148,3 +148,14 @@ El sistema SHALL permitir a personal autorizado enviar a un contacto con correo 
 #### Scenario: Abrir el enlace no confirma
 - **CUANDO** un escáner de correo hace GET al enlace
 - **ENTONCES** no cambia el estado; solo POST registra la respuesta
+
+### Requirement: Proveedor de IA configurable para el agente
+El agente del chat web SHALL poder usar Gemini (capa gratuita) o Claude, elegido por `AGENTE_PROVEEDOR` o, si se omite, por la clave disponible (Gemini primero). La clave viaja en cabecera, nunca en la URL ni en logs.
+
+#### Scenario: Credencial o modelo inválido
+- **CUANDO** el proveedor rechaza la clave o el modelo no existe
+- **ENTONCES** el error es permanente y la conversación pasa a PERSONA de inmediato
+
+#### Scenario: Límite de cuota
+- **CUANDO** el proveedor responde 429 o 5xx
+- **ENTONCES** se reintenta y, agotados los intentos, pasa a PERSONA con mensaje de cortesía
