@@ -34,7 +34,7 @@ class PedidosModel
     public function obras(): array
     {
         return $this->db->fetchAll(
-            'SELECT IdObra, Nombre, Direccion FROM prc.Obras WHERE Activo = 1 ORDER BY Nombre'
+            'SELECT IdObra, Nombre, Direccion, ResponsableRecepcion FROM prc.Obras WHERE Activo = 1 ORDER BY Nombre'
         );
     }
 
@@ -64,7 +64,7 @@ class PedidosModel
     public function proveedores(): array
     {
         return $this->db->fetchAll(
-            'SELECT IdContacto, Nombre, Organizacion, IdUsuario FROM prc.Contactos
+            'SELECT IdContacto, Nombre, Organizacion, IdUsuario, Rubro, CondicionPagoDias, PlazoEntregaDias FROM prc.Contactos
              WHERE Activo = 1 ORDER BY Organizacion, Nombre'
         );
     }

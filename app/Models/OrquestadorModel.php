@@ -125,13 +125,14 @@ class OrquestadorModel
 
     public function nombresObras(): array
     {
-        return $this->db->fetchAll('SELECT IdObra, Nombre FROM prc.Obras WHERE Activo = 1 ORDER BY Nombre');
+        return $this->db->fetchAll('SELECT IdObra, Nombre, Direccion, ResponsableRecepcion FROM prc.Obras WHERE Activo = 1 ORDER BY Nombre');
     }
 
     public function contactos(): array
     {
         return $this->db->fetchAll(
-            'SELECT IdContacto, Nombre, Organizacion, Email, IdUsuario FROM prc.Contactos WHERE Activo = 1 ORDER BY Organizacion, Nombre'
+            'SELECT IdContacto, Nombre, Organizacion, Email, IdUsuario, Telefono, Rubro, CondicionPagoDias, PlazoEntregaDias
+             FROM prc.Contactos WHERE Activo = 1 ORDER BY Organizacion, Nombre'
         );
     }
 

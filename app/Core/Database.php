@@ -278,6 +278,7 @@ class Database
             'prc.PedidosAlertas'            => 'IdPedidoAlerta',
             'prc.PedidosEnlaces'            => 'IdPedidoEnlace',
             'prc.OrquestadorEnlaces'        => 'IdOrquestadorEnlace',
+            'prc.ObrasVentanas'             => 'IdObraVentana',
             'prc.ConsultasSeguimiento'     => 'IdConsulta',
         ];
 

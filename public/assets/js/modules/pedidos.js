@@ -656,9 +656,11 @@ const SGR_Pedidos = {
                 <div class="form-group"><label for="ped-oc-obra">Obra de destino *</label>
                     <select id="ped-oc-obra" class="form-control">${sel(c.obras, detalle ? detalle.obra.id : null, 'Seleccione...')}</select>
                     <div class="ped-obra-nueva"><input type="text" id="ped-oc-obra-nueva" class="form-control" maxlength="150" placeholder="o cree una obra nueva"><button type="button" class="btn btn-sm" id="ped-oc-obra-crear">Crear</button></div>
+                    <small class="ped-ayuda" id="ped-oc-obra-hint"></small>
                 </div>
                 <div class="form-group"><label for="ped-oc-prov">Proveedor *</label>
-                    <select id="ped-oc-prov" class="form-control">${sel(c.proveedores, detalle ? detalle.proveedor.id : null, 'Seleccione...')}</select></div>
+                    <select id="ped-oc-prov" class="form-control">${sel(c.proveedores, detalle ? detalle.proveedor.id : null, 'Seleccione...')}</select>
+                    ${detalle ? '' : `<div class="ped-obra-nueva"><button type="button" class="btn btn-sm" id="ped-oc-prov-voz">${SGR.getIcon('mic')} ¿No existe? Agregar proveedor por voz</button></div>`}</div>
                 <div class="form-group"><label for="ped-oc-desde">Ventana de entrega: desde *</label>
                     <input type="datetime-local" id="ped-oc-desde" class="form-control" value="${this.esc(detalle ? this.aInput(detalle.ventanaDesde) : '')}"></div>
                 <div class="form-group"><label for="ped-oc-hasta">Ventana de entrega: hasta *</label>
@@ -682,6 +684,26 @@ const SGR_Pedidos = {
         items.forEach(i => this.agregarLinea(i));
         document.getElementById('ped-oc-add').addEventListener('click', () => this.agregarLinea({ sku: '', descripcion: '', cantidad: '' }));
         document.getElementById('ped-oc-obra-crear').addEventListener('click', () => this.crearObra());
+        // Horarios de recepción de la obra elegida (la orden debe caber en ellos) y su responsable habitual
+        const pintarObra = (aplicar) => {
+            const o = this.est.cat.obras.find(x => Number(x.id) === Number(document.getElementById('ped-oc-obra').value));
+            const hint = document.getElementById('ped-oc-obra-hint');
+            hint.textContent = o ? (o.horarios ? 'La obra recibe: ' + o.horarios + '.' : 'La obra no tiene horarios de recepción definidos: cualquier ventana es válida.') : '';
+            const resp = document.getElementById('ped-oc-resp');
+            if (aplicar && o && o.responsable && !resp.value.trim()) resp.value = o.responsable;
+        };
+        document.getElementById('ped-oc-obra').addEventListener('change', () => pintarObra(!detalle));
+        pintarObra(false);
+        document.getElementById('ped-oc-prov-voz')?.addEventListener('click', () => this.abrirProveedorVoz({ desdeOc: true }));
+        // Al elegir proveedor en una orden nueva se propone su condición de pago habitual (se puede cambiar)
+        document.getElementById('ped-oc-prov').addEventListener('change', (ev) => {
+            if (detalle) return;
+            const p = this.est.cat.proveedores.find(x => Number(x.id) === Number(ev.target.value));
+            if (p && p.condicionPagoDias !== null && p.condicionPagoDias !== undefined) {
+                document.getElementById('ped-oc-pago').value = p.condicionPagoDias;
+                SGR.toast(`Plazo de pago habitual de ${p.organizacion || p.nombre}: ${p.condicionPagoDias} días.`, 'info');
+            }
+        });
         document.getElementById('ped-oc-items').addEventListener('click', e => {
             const quitar = e.target.closest('[data-quitar]');
             if (quitar && document.querySelectorAll('#ped-oc-items tr').length > 1) quitar.closest('tr').remove();
@@ -813,10 +835,10 @@ const SGR_Pedidos = {
         });
     },
 
-    async abrirProveedorVoz() {
+    async abrirProveedorVoz(opc = {}) {
         await this.cargarScript('/assets/js/voz-cliente.js');
         const cat = this.est.cat;
-        const e = this.est.prov = { hist: [], propuesta: null, voz: null, ocupado: false };
+        const e = this.est.prov = { hist: [], propuesta: null, voz: null, ocupado: false, desdeOc: !!opc.desdeOc };
         document.getElementById('ped-prov-msgs').innerHTML = '';
         document.getElementById('ped-prov-propuesta').innerHTML = '';
         document.getElementById('ped-prov-estado').textContent = '';
@@ -835,7 +857,8 @@ const SGR_Pedidos = {
         document.getElementById('ped-prov-mic').style.display = puedeVoz ? '' : 'none';
         document.getElementById('ped-prov-voz').style.display = e.voz ? '' : 'none';
         this.provPintarBotonVoz(false);
-        this.provBurbuja('bot', 'Dígame los datos del proveedor: el nombre de la empresa, el nombre del contacto y su correo. Por ejemplo: "Agrega a Ferretería Los Andes, contacto Juan Pérez, correo juan arroba losandes punto cl".');
+        if (e.desdeOc) this.provBurbuja('bot', 'Lo registro y lo dejo seleccionado en la orden de compra que está armando.');
+        this.provBurbuja('bot', 'Dígame los datos del proveedor: el nombre de la empresa, el nombre del contacto y su correo. También puede decirme su rubro y cómo paga. Por ejemplo: "Agrega a Ferretería Los Andes, contacto Juan Pérez, correo juan arroba losandes punto cl".');
         this.abrirModal('ped-modal-prov');
         document.getElementById('ped-prov-texto').focus();
     },
@@ -948,6 +971,11 @@ const SGR_Pedidos = {
             nombre: campo('ped-prov-nom').value.trim(), organizacion: campo('ped-prov-org').value.trim(),
             email: campo('ped-prov-email').value.trim(), crearAcceso: !!campo('ped-prov-acceso')?.checked,
         };
+        // Datos de la ficha que el agente entendió (se editan después en el módulo Proveedores)
+        const pr = e.propuesta || {};
+        for (const k of ['telefono', 'rubro', 'rut', 'condicionPagoDias', 'plazoEntregaDias']) {
+            if (pr[k] !== null && pr[k] !== undefined && pr[k] !== '') body[k] = pr[k];
+        }
         const r = await SGR.api('/api/pedidos/proveedores', { method: 'POST', body });
         e.ocupado = false;
         if (!r || !r.success) {
@@ -971,9 +999,23 @@ const SGR_Pedidos = {
         document.getElementById('ped-prov-copiar')?.addEventListener('click', async () => {
             try { await navigator.clipboard.writeText(document.getElementById('ped-prov-clave').textContent); SGR.toast('Clave copiada.', 'success'); } catch { /* nada */ }
         });
-        this.provBurbuja('bot', 'Listo: proveedor registrado.' + (d.acceso ? ' La clave temporal está en pantalla.' : ''));
+        if (e.desdeOc) {
+            await this.cargarCatalogos();
+            const sel = document.getElementById('ped-oc-prov');
+            if (sel) {
+                const c = this.est.cat;
+                sel.innerHTML = '<option value="">Seleccione...</option>' + c.proveedores.map(x =>
+                    `<option value="${Number(x.id)}">${this.esc(x.nombre)}${x.organizacion ? ' · ' + this.esc(x.organizacion) : ''}</option>`).join('');
+                sel.value = String(d.idContacto);
+                sel.dispatchEvent(new Event('change'));   // propone su condición de pago habitual
+            }
+            document.getElementById('ped-prov-propuesta').insertAdjacentHTML('beforeend',
+                '<div class="ped-botones" style="margin-top:8px"><button class="btn btn-primary" id="ped-prov-volver">Volver a la orden</button></div>');
+            document.getElementById('ped-prov-volver').addEventListener('click', () => this.cerrarModal('ped-modal-prov'));
+        }
+        this.provBurbuja('bot', 'Listo: proveedor registrado.' + (e.desdeOc ? ' Quedó seleccionado en la orden.' : '') + (d.acceso ? ' La clave temporal está en pantalla.' : ''));
         if (e.voz) e.voz.hablar('Listo, el proveedor quedó registrado.' + (d.acceso ? ' La clave temporal está en pantalla.' : ''));
-        this.cargarCatalogos();
+        if (!e.desdeOc) this.cargarCatalogos();
     },
 
     // ========================================================
