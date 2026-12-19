@@ -40,6 +40,19 @@ class ObrasController extends BaseController
         }, __METHOD__);
     }
 
+    /** GET /api/obras/calendario?id=N&semana=YYYY-MM-DD[&excepto=ocId] → horarios y reservas de la semana */
+    public function calendario(): void
+    {
+        $this->ejecutar(function () {
+            $s = $this->request->getQuery('semana');
+            $x = $this->request->getQuery('excepto');
+            $this->response->success($this->service->calendario(
+                $this->contexto(), $this->entero($this->request->getQuery('id')), is_string($s) ? $s : null,
+                is_string($x) && ctype_digit($x) && (int) $x > 0 ? (int) $x : null
+            ));
+        }, __METHOD__);
+    }
+
     public function crear(): void
     {
         $this->ejecutar(function () {

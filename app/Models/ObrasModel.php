@@ -37,7 +37,7 @@ class ObrasModel
         }
         $cerrados = self::ESTADOS_CERRADOS;
         return $this->db->fetchAll(
-            "SELECT o.IdObra, o.Nombre, o.Direccion, o.ResponsableRecepcion, o.FechaCreacion,
+            "SELECT o.IdObra, o.Nombre, o.Direccion, o.ResponsableRecepcion, o.CapacidadRecepcion, o.FechaCreacion,
                     (SELECT COUNT(*) FROM prc.ObrasVentanas v WHERE v.IdObra = o.IdObra AND v.Activo = 1) AS Horarios,
                     (SELECT COUNT(*) FROM prc.OrdenesCompra oc WHERE oc.IdObra = o.IdObra AND oc.Activo = 1) AS OrdenesTotal,
                     (SELECT COUNT(*) FROM prc.OrdenesCompra oc WHERE oc.IdObra = o.IdObra AND oc.Activo = 1
@@ -50,7 +50,7 @@ class ObrasModel
     public function ficha(int $id): ?array
     {
         return $this->db->fetchOne(
-            'SELECT IdObra, Nombre, Direccion, ResponsableRecepcion, FechaCreacion FROM prc.Obras WHERE IdObra = :id AND Activo = 1',
+            'SELECT IdObra, Nombre, Direccion, ResponsableRecepcion, CapacidadRecepcion, FechaCreacion FROM prc.Obras WHERE IdObra = :id AND Activo = 1',
             [':id' => $id]
         );
     }
@@ -114,7 +114,8 @@ class ObrasModel
     public function crear(array $d, string $usuario): int
     {
         return (int) $this->db->insert('prc.Obras', [
-            'Nombre' => $d['nombre'], 'Direccion' => $d['direccion'], 'ResponsableRecepcion' => $d['responsable'], 'UsuarioCreacion' => $usuario,
+            'Nombre' => $d['nombre'], 'Direccion' => $d['direccion'], 'ResponsableRecepcion' => $d['responsable'],
+            'CapacidadRecepcion' => $d['capacidad'] ?? null, 'UsuarioCreacion' => $usuario,
         ]);
     }
 
@@ -122,7 +123,7 @@ class ObrasModel
     {
         $this->db->update(
             'prc.Obras',
-            ['Nombre' => $d['nombre'], 'Direccion' => $d['direccion'], 'ResponsableRecepcion' => $d['responsable']],
+            ['Nombre' => $d['nombre'], 'Direccion' => $d['direccion'], 'ResponsableRecepcion' => $d['responsable'], 'CapacidadRecepcion' => $d['capacidad'] ?? null],
             'IdObra = :id AND Activo = 1',
             [':id' => $id]
         );
@@ -137,6 +138,48 @@ class ObrasModel
                 'IdObra' => $idObra, 'DiaSemana' => $v['dia'], 'HoraDesde' => $v['desde'], 'HoraHasta' => $v['hasta'], 'UsuarioCreacion' => $usuario,
             ]);
         }
+    }
+
+    /** Estados que ya no ocupan el calendario (la orden se rechazó o ya se recibió). */
+    private const ESTADOS_LIBRES = "'RECHAZADA', 'INGRESADO_A_BODEGA', 'RECEPCION_CONFORME', 'RECEPCION_RECHAZADA'";
+
+    /** Bloquea la fila de la obra hasta el fin de la transacción: serializa las reservas simultáneas. */
+    public function bloquear(int $idObra): void
+    {
+        $this->db->fetchColumn('SELECT IdObra FROM prc.Obras WITH (UPDLOCK, ROWLOCK) WHERE IdObra = :id', [':id' => $idObra]);
+    }
+
+    /**
+     * Órdenes que reservan el calendario de la obra y se traslapan con [desde, hasta) (ISO-8601 con zona).
+     * @return array<int, array<string, mixed>>
+     */
+    public function reservas(int $idObra, string $desde, string $hasta, ?int $exceptoOc = null): array
+    {
+        $libres = self::ESTADOS_LIBRES;
+        return $this->db->fetchAll(
+            "SELECT oc.IdOrdenCompra, oc.NumeroOC, oc.EstadoActual, oc.VentanaDesde, oc.VentanaHasta,
+                    COALESCE(NULLIF(c.Organizacion, N''), c.Nombre) AS Proveedor
+             FROM prc.OrdenesCompra oc JOIN prc.Contactos c ON c.IdContacto = oc.IdProveedor
+             WHERE oc.IdObra = :o AND oc.Activo = 1 AND oc.EstadoActual NOT IN ({$libres})
+               AND oc.VentanaDesde < CAST(:h AS DATETIMEOFFSET) AND oc.VentanaHasta > CAST(:d AS DATETIMEOFFSET)
+               AND (:x IS NULL OR oc.IdOrdenCompra <> :x2)
+             ORDER BY oc.VentanaDesde",
+            [':o' => $idObra, ':h' => $hasta, ':d' => $desde, ':x' => $exceptoOc, ':x2' => $exceptoOc]
+        );
+    }
+
+    /** Próximas recepciones agendadas de la obra (desde ahora). */
+    public function proximasReservas(int $idObra, int $limite = 3): array
+    {
+        $limite = max(1, min(20, $limite));
+        $libres = self::ESTADOS_LIBRES;
+        return $this->db->fetchAll(
+            "SELECT TOP ({$limite}) oc.NumeroOC, oc.VentanaDesde, oc.VentanaHasta
+             FROM prc.OrdenesCompra oc
+             WHERE oc.IdObra = :o AND oc.Activo = 1 AND oc.EstadoActual NOT IN ({$libres}) AND oc.VentanaHasta > SYSDATETIMEOFFSET()
+             ORDER BY oc.VentanaDesde",
+            [':o' => $idObra]
+        );
     }
 
     public function baja(int $id): void

@@ -92,3 +92,29 @@ El sistema DEBE mostrar en `/orquestador` los enlaces (propios; todos para el ad
 - **DADO** un enlace vigente
 - **CUANDO** su dueño o un administrador lo revoca
 - **ENTONCES** deja de funcionar de inmediato
+
+### Requirement: Reabrir un enlace vigente desde la gestión
+El sistema DEBE permitir abrir desde la pantalla del Orquestador un enlace que sigue vigente. El token se guarda además cifrado (AES-256-GCM, clave derivada de `TOKEN_SECRET`) solo para este fin; la validación sigue usando únicamente el hash. Solo pueden hacerlo quien emitió el enlace, su destinatario o un administrador, y DEBE quedar en auditoría.
+
+#### Scenario: Enlace vigente
+- **DADO** un enlace vigente emitido con esta versión
+- **CUANDO** su dueño pulsa **Abrir**
+- **ENTONCES** se abre la misma URL emitida en una pestaña nueva
+
+#### Scenario: Enlace vencido, revocado o antiguo
+- **DADO** un enlace vencido o revocado (410), o emitido antes de poder reabrirse o con valor ilegible (409)
+- **CUANDO** se intenta abrir
+- **ENTONCES** el sistema lo informa, no devuelve ninguna URL y la lista se refresca
+
+### Requirement: Corregir y reenviar una orden existente
+El sistema DEBE permitir, por conversación, corregir una orden de su emisor que esté en borrador o devuelta por el aprobador: cargarla al borrador mostrando el motivo de la devolución, aplicar los cambios dichos, guardarlos tras una confirmación explícita con las mismas validaciones de la aplicación y ofrecer reenviarla a aprobación. NO DEBE tratar como orden nueva el número de una orden que ya existe. El reenvío de una orden devuelta DEBE llevar un comentario para el aprobador, armado con lo que cambió.
+
+#### Scenario: Iterar una orden devuelta
+- **DADO** una orden devuelta por el aprobador con el motivo «falta la cantidad correcta»
+- **CUANDO** la persona pide modificarla, cambia las cantidades y la ventana, confirma y acepta reenviarla
+- **ENTONCES** la orden queda con los datos nuevos, pasa a "Pendiente de aprobación" y el aprobador ve que se modificó la ventana de entrega y los productos
+
+#### Scenario: Orden que ya no se puede modificar
+- **DADO** una orden pendiente de aprobación
+- **CUANDO** la persona pide ingresarla o modificarla
+- **ENTONCES** el agente explica que solo se corrigen las que están en borrador o devueltas
