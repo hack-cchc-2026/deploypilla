@@ -10,7 +10,7 @@
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#111827">
     <link rel="apple-touch-icon" href="/assets/img/pwa/apple-touch-icon.png">
-    <link rel="stylesheet" href="/assets/css/app.css">
+    <link rel="stylesheet" href="/assets/css/app.css?v=<?= @filemtime(BASE_PATH . '/public/assets/css/app.css') ?: time() ?>">
     <!-- Lucide Icons (versión fija vía jsDelivr, no unpkg @latest — unpkg no
          publica el .js.map de este build para ninguna versión, lo que da un
          404 de sourcemap en DevTools; jsDelivr sí lo sirve. Fijar versión
