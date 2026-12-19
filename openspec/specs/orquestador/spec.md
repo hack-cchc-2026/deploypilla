@@ -152,3 +152,8 @@ Al generar un enlace el sistema DEBE asociarlo a un número de orden de compra: 
 - **DADO** una orden en borrador o devuelta de la persona del enlace
 - **CUANDO** se genera el enlace eligiendo esa orden
 - **ENTONCES** la conversación se abre con la orden cargada para corregirla; una orden en otro estado, ajena o inexistente se rechaza (422)
+
+#### Scenario: Modelo de transcripción con respaldo en cadena
+- **DADO** `LLM_STT_MODEL` con una lista de modelos separados por coma (por ejemplo `qwen/qwen3.8-omni-flash,google/gemini-3-flash-preview`)
+- **CUANDO** se transcribe un audio y el primer modelo falla o no existe
+- **ENTONCES** se prueba el siguiente de la lista y, al final, el modelo de voz; un audio inválido se rechaza (422) sin probar otros modelos
