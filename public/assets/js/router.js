@@ -11,6 +11,7 @@
 const SGR_Router = {
     // Mapeo de rutas a módulos JS
     modules: {
+        '/admin/agente': () => SGR_Agente.init(),
         '/correo-ai': () => CorreoAI.init(),
         '/admin/modulos': () => SGR_Modulos.init(),
         '/admin/usuarios': () => SGR_Usuarios.init(),
@@ -19,14 +20,18 @@ const SGR_Router = {
         '/auditoria': () => SGR_Auditoria.init(),
         '/mensajeria': () => SGR_Mensajeria.init(),
         '/pedidos': () => SGR_Pedidos.init(),
+        '/chat-agente': () => SGR_ChatAgente.init(),
         '/orquestador': () => SGR_Orquestador.init(),
         '/proveedores': () => SGR_Proveedores.init(),
         '/obras': () => SGR_Obras.init(),
         '/portal': () => SGR_Portal.init(),
+        '/ordenes-compra': () => SGR_OrdenesCompra.init(),
+        '/guias-despacho': () => SGR_GuiasDespacho.init(),
     },
 
     // Mapeo de rutas a archivos JS (carga perezosa)
     scriptMap: {
+        '/admin/agente': '/assets/js/modules/agente.js',
         '/correo-ai': '/assets/js/modules/correo-ai.js',
         '/admin/modulos': '/assets/js/modules/modulos.js',
         '/admin/usuarios': '/assets/js/modules/usuarios.js',
@@ -34,10 +39,13 @@ const SGR_Router = {
         '/auditoria': '/assets/js/modules/auditoria.js',
         '/mensajeria': '/assets/js/modules/mensajeria.js',
         '/pedidos': '/assets/js/modules/pedidos.js',
+        '/chat-agente': '/assets/js/modules/chat-agente.js',
         '/orquestador': '/assets/js/modules/orquestador.js',
         '/proveedores': '/assets/js/modules/proveedores.js',
         '/obras': '/assets/js/modules/obras.js',
         '/portal': '/assets/js/modules/portal.js',
+        '/ordenes-compra': '/assets/js/modules/ordenes-compra.js',
+        '/guias-despacho': '/assets/js/modules/guias-despacho.js',
     },
 
     /**
@@ -107,6 +115,12 @@ const SGR_Router = {
         const contentEl = document.getElementById('dynamic-content')
                        || document.getElementById('app-content');
 
+        const operacion = [
+            { ruta: '/pedidos', icono: 'truck', label: 'Pedidos', detalle: 'Seguir despachos y entregas' },
+            { ruta: '/ordenes-compra', icono: 'files', label: 'Órdenes de compra', detalle: 'Consultar documentos' },
+            { ruta: '/obras', icono: 'building-2', label: 'Obras', detalle: 'Revisar horarios de recepción' },
+            { ruta: '/chat-agente', icono: 'messages-square', label: 'Chat con el agente', detalle: 'Analizar el abastecimiento' },
+        ].filter(a => SGR.hasPermission(a.ruta, 'GET'));
         const atajos = [
             { ruta: '/admin/usuarios', api: '/api/admin/usuarios', icono: 'users', label: 'Gestionar Usuarios' },
             { ruta: '/admin/roles', api: '/api/admin/roles', icono: 'key', label: 'Gestionar Roles' },
@@ -114,13 +128,32 @@ const SGR_Router = {
             { ruta: '/auditoria', api: '/api/auditoria', icono: 'shield', label: 'Auditoría' },
         ].filter(a => SGR.hasPermission(a.ruta, 'GET'));
 
-        contentEl.innerHTML = `
+        const panel = document.createElement('section');
+        panel.className = 'inicio-obra';
+        contentEl.replaceChildren(panel);
+        panel.innerHTML = `
+            <header class="inicio-titulo">
+                <h3>Panel general</h3>
+            </header>
+            ${operacion.length ? `
+            <nav class="inicio-operacion" aria-label="Accesos de operación">
+                ${operacion.map(a => `
+                    <a href="#" class="dash-shortcut" data-ruta="${a.ruta}">
+                        <span class="dash-shortcut-icon">${SGR.getIcon(a.icono)}</span>
+                        <span class="dash-shortcut-label">${a.label}</span>
+                        <span class="inicio-detalle">${a.detalle}</span>
+                        ${SGR.getIcon('arrow-up-right')}
+                    </a>`).join('')}
+            </nav>` : ''}
+
+            <div class="card inicio-sistema">
+            <div class="card-header"><h3>Resumen del sistema</h3></div>
             <div class="stat-cards">
                 <div class="stat-card">
                     <span class="stat-card-icon is-success">${SGR.getIcon('users')}</span>
                     <div>
                         <div class="stat-card-value" id="dash-usuarios">-</div>
-                        <div class="stat-card-label">Usuarios Activos</div>
+                        <div class="stat-card-label">Usuarios activos</div>
                     </div>
                 </div>
                 <div class="stat-card">
@@ -134,34 +167,26 @@ const SGR_Router = {
                     <span class="stat-card-icon is-warning">${SGR.getIcon('layout-grid')}</span>
                     <div>
                         <div class="stat-card-value" id="dash-modulos">-</div>
-                        <div class="stat-card-label">Módulos Habilitados</div>
+                        <div class="stat-card-label">Módulos habilitados</div>
                     </div>
                 </div>
                 <div class="stat-card">
                     <span class="stat-card-icon is-gray">${SGR.getIcon('shield')}</span>
                     <div>
                         <div class="stat-card-value" id="dash-eventos">-</div>
-                        <div class="stat-card-label">Eventos de Auditoría Hoy</div>
+                        <div class="stat-card-label">Eventos de auditoría hoy</div>
                     </div>
                 </div>
             </div>
 
             ${atajos.length ? `
-            <div class="card">
-                <div class="card-header"><h3>Accesos Rápidos</h3></div>
-                <div class="card-body">
-                    <div class="dash-shortcuts">
-                        ${atajos.map(a => `
-                        <a href="#" class="dash-shortcut" onclick="event.preventDefault();SGR.navigate('${a.ruta}','${a.api}')">
-                            <span class="dash-shortcut-icon">${SGR.getIcon(a.icono)}</span>
-                            <span class="dash-shortcut-label">${a.label}</span>
-                        </a>`).join('')}
-                    </div>
-                </div>
-            </div>` : ''}
+            <nav class="inicio-admin" aria-label="Administración">
+                ${atajos.map(a => `<a href="#" data-ruta="${a.ruta}">${SGR.getIcon(a.icono)}${a.label}</a>`).join('')}
+            </nav>` : ''}
+            </div>
 
             <div class="card">
-                <div class="card-header"><h3>Actividad Reciente</h3></div>
+                <div class="card-header"><h3>Actividad reciente</h3></div>
                 <div class="card-body">
                     <div class="table-container">
                         <table>
@@ -177,15 +202,29 @@ const SGR_Router = {
             </div>
         `;
 
+        panel.querySelectorAll('a[data-ruta]').forEach(enlace => {
+            enlace.onclick = e => {
+                e.preventDefault();
+                SGR.navigate(enlace.dataset.ruta, '/api' + enlace.dataset.ruta);
+            };
+        });
         if (SGR.hasPermission('/correo-ai','GET')) {
             const aviso = document.createElement('button');
-            aviso.className = 'btn btn-secondary';
-            aviso.textContent = 'Correo y revisión';
+            aviso.className = 'inicio-correo';
+            aviso.innerHTML = `${SGR.getIcon('inbox')}<span>Correo y revisión</span>${SGR.getIcon('chevron-right')}`;
             aviso.onclick = () => SGR.navigate('/correo-ai','/api/correo-ai');
-            contentEl.prepend(aviso);
+            panel.querySelector('.inicio-titulo').append(aviso);
             const actualizar = async () => {
                 const r=await SGR.api('/api/correo-ai?resumen=1');
-                if (r?.success) aviso.textContent = `Correo · ${r.data.Pendientes} por revisar · ${r.data.alertas.length} pedidos con alertas`;
+                const pendientes = Number(r?.data?.Pendientes);
+                const alertas = r?.data?.alertas?.length;
+                if (r?.success && Number.isFinite(pendientes) && Number.isInteger(alertas)) {
+                    aviso.querySelector('span').textContent = `${pendientes} ${pendientes === 1 ? 'correo' : 'correos'} por revisar · ${alertas} ${alertas === 1 ? 'pedido con alertas' : 'pedidos con alertas'}`;
+                    aviso.classList.toggle('con-pendientes', pendientes + alertas > 0);
+                } else {
+                    aviso.querySelector('span').textContent = 'Correo y revisión · Resumen no disponible';
+                    aviso.classList.remove('con-pendientes');
+                }
             };
             actualizar();
             const timer=setInterval(() => aviso.isConnected ? actualizar() : clearInterval(timer),30000);
@@ -194,7 +233,12 @@ const SGR_Router = {
 
         try {
             const r = await SGR.api('/api/dashboard');
-            if (r && r.success) {
+            if (!panel.isConnected) return;
+            if (!r?.success) {
+                panel.querySelector('#dash-ultimos').innerHTML = '<tr><td colspan="5">Resumen no disponible. Vuelve a abrir Inicio para reintentar.</td></tr>';
+                return;
+            }
+            if (r.success) {
                 const d = r.data;
                 document.getElementById('dash-usuarios').textContent = d.totalUsuariosActivos;
                 document.getElementById('dash-roles').textContent = d.totalRoles;
@@ -212,6 +256,7 @@ const SGR_Router = {
                 }
             }
         } catch (e) {
+            panel.querySelector('#dash-ultimos').innerHTML = '<tr><td colspan="5">No se pudo cargar la actividad.</td></tr>';
             console.error('Error cargando dashboard:', e);
         }
     },

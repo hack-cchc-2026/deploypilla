@@ -32,6 +32,17 @@ const SGR = {
         this.setupProfileModal();
         this.setupBloqueoNavegacion();
         this.updateUserInfo();
+        this.actualizarFecha();
+    },
+
+    actualizarFecha() {
+        const fecha = document.getElementById('fecha-panel');
+        if (!fecha) return;
+        const ahora = new Date();
+        fecha.dateTime = ahora.toISOString();
+        fecha.textContent = ahora.toLocaleDateString('es-CL', {
+            timeZone: 'America/Santiago', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+        });
     },
 
     // ========================================================
@@ -136,27 +147,25 @@ const SGR = {
     // ========================================================
     // AUTENTICACIÓN
     // ========================================================
+    loginBrand() {
+        return `
+            <div class="login-brand">
+                <div class="login-logo-badge">
+                    <img src="/assets/img/logo-obrasync.svg" alt="" class="login-logo-img">
+                    <h1 class="login-brand-title">Obra<span>Sync</span></h1>
+                </div>
+                <div class="login-brand-inner">
+                    <p class="login-brand-slogan">Del pedido a la obra<span>.</span></p>
+                    <p class="login-brand-sub">Coordina el abastecimiento y sigue cada entrega desde la orden de compra hasta la recepción en obra.</p>
+                </div>
+                <img src="/assets/img/obra-plano.svg" alt="" class="login-scene">
+            </div>`;
+    },
+
     showLogin() {
         document.body.innerHTML = `
             <div class="login-page">
-                <div class="login-brand">
-                    <div class="login-brand-inner">
-                        <div class="login-logo-badge">
-                            <img src="/assets/img/logo-obrasync.svg" alt="" class="login-logo-img">
-                            <div class="login-logo-text">
-                                <h1 class="login-brand-title">Obra<span>Sync</span></h1>
-                                <p class="login-logo-tagline">obra y proveedor, sincronizados</p>
-                            </div>
-                        </div>
-                        <p class="login-brand-slogan">Gestión inteligente que evoluciona contigo</p>
-                        <p class="login-brand-sub">Plataforma interna de seguridad, control de acceso y procesos.</p>
-                        <ul class="login-features">
-                            <li>${this.getIcon('shield-check')}<span>Control de acceso Zero Trust por rol y método HTTP</span></li>
-                            <li>${this.getIcon('layout-grid')}<span>Módulos configurables, roles y permisos administrables desde la interfaz</span></li>
-                            <li>${this.getIcon('lock')}<span>Autenticación segura con protección anti fuerza bruta</span></li>
-                        </ul>
-                    </div>
-                </div>
+                ${this.loginBrand()}
 
                 <div class="login-panel">
                     <div class="login-card">
@@ -165,7 +174,7 @@ const SGR = {
                             <span>Obra<b>Sync</b></span>
                         </div>
                         <h2>Iniciar sesión</h2>
-                        <p class="login-subtitle">Ingresa tus credenciales para continuar</p>
+                        <p class="login-subtitle">Ingresa con tu cuenta de ObraSync.</p>
 
                         <form id="login-form" novalidate>
                             <div class="form-group">
@@ -182,7 +191,7 @@ const SGR = {
                                     <span class="login-input-icon">${this.getIcon('lock')}</span>
                                     <input type="password" id="password" class="form-control login-input login-input-pass"
                                            placeholder="••••••••" required autocomplete="current-password">
-                                    <button type="button" class="login-toggle-pass" id="toggle-password" tabindex="-1" aria-label="Mostrar contraseña">
+                                    <button type="button" class="login-toggle-pass" id="toggle-password" aria-label="Mostrar contraseña">
                                         ${this.getIcon('eye')}
                                     </button>
                                 </div>
@@ -192,7 +201,7 @@ const SGR = {
                                 Iniciar sesión
                             </button>
 
-                            <div id="login-error" class="login-error" hidden>
+                            <div id="login-error" class="login-error" role="alert" hidden>
                                 <span class="login-error-icon">${this.getIcon('alert')}</span>
                                 <span id="login-error-text"></span>
                             </div>
@@ -276,24 +285,7 @@ const SGR = {
     showForcedPasswordChange(currentPassword) {
         document.body.innerHTML = `
             <div class="login-page">
-                <div class="login-brand">
-                    <div class="login-brand-inner">
-                        <div class="login-logo-badge">
-                            <img src="/assets/img/logo-obrasync.svg" alt="" class="login-logo-img">
-                            <div class="login-logo-text">
-                                <h1 class="login-brand-title">Obra<span>Sync</span></h1>
-                                <p class="login-logo-tagline">obra y proveedor, sincronizados</p>
-                            </div>
-                        </div>
-                        <p class="login-brand-slogan">Gestión inteligente que evoluciona contigo</p>
-                        <p class="login-brand-sub">Plataforma interna de seguridad, control de acceso y procesos.</p>
-                        <ul class="login-features">
-                            <li>${this.getIcon('shield-check')}<span>Control de acceso Zero Trust por rol y método HTTP</span></li>
-                            <li>${this.getIcon('layout-grid')}<span>Módulos configurables, roles y permisos administrables desde la interfaz</span></li>
-                            <li>${this.getIcon('lock')}<span>Autenticación segura con protección anti fuerza bruta</span></li>
-                        </ul>
-                    </div>
-                </div>
+                ${this.loginBrand()}
 
                 <div class="login-panel">
                     <div class="login-card">
@@ -302,7 +294,7 @@ const SGR = {
                             <span>Obra<b>Sync</b></span>
                         </div>
                         <h2>Cambiar contraseña</h2>
-                        <p class="login-subtitle">Un administrador restableció tu contraseña. Elegí una nueva para continuar.</p>
+                        <p class="login-subtitle">Un administrador restableció tu contraseña. Elige una nueva para continuar.</p>
 
                         <form id="force-password-form" novalidate>
                             <div class="form-group">
@@ -384,29 +376,29 @@ const SGR = {
         const sidebar = document.getElementById('sidebar');
         const overlay = document.getElementById('sidebar-overlay');
 
-        if (toggle && sidebar) {
-            toggle.addEventListener('click', () => {
-                sidebar.classList.toggle('open');
-                if (overlay) overlay.classList.toggle('active');
-            });
-        }
-
-        if (overlay && sidebar) {
-            overlay.addEventListener('click', () => {
-                sidebar.classList.remove('open');
-                overlay.classList.remove('active');
-            });
-        }
-
-        // Cerrar sidebar al navegar en mobile
-        if (sidebar && window.innerWidth <= 768) {
-            sidebar.addEventListener('click', (e) => {
-                if (e.target.closest('.nav-link')) {
-                    sidebar.classList.remove('open');
-                    if (overlay) overlay.classList.remove('active');
-                }
-            });
-        }
+        if (!toggle || !sidebar) return;
+        const movil = matchMedia('(max-width: 768px)');
+        const mostrar = abierto => {
+            sidebar.classList.toggle('open', abierto);
+            sidebar.inert = movil.matches && !abierto;
+            overlay?.classList.toggle('active', abierto);
+            toggle.setAttribute('aria-expanded', String(abierto));
+            toggle.setAttribute('aria-label', abierto ? 'Cerrar menú' : 'Abrir menú');
+            if (abierto) sidebar.querySelector('.nav-link.active, .nav-link')?.focus();
+        };
+        mostrar(false);
+        movil.addEventListener('change', () => mostrar(false));
+        toggle.addEventListener('click', () => mostrar(!sidebar.classList.contains('open')));
+        overlay?.addEventListener('click', () => mostrar(false));
+        sidebar.addEventListener('click', e => {
+            if (movil.matches && e.target.closest('.nav-link') && !e.target.closest('.nav-toggle')) mostrar(false);
+        });
+        document.addEventListener('keydown', e => {
+            if (e.key === 'Escape' && sidebar.classList.contains('open')) {
+                mostrar(false);
+                toggle.focus();
+            }
+        });
     },
 
     async handleLogout() {
@@ -444,7 +436,9 @@ const SGR = {
             this.renderMenu(result.data.menu);
 
             // Cuenta de proveedor (solo tiene el portal): entra directo a su chat
-            if (this.hasPermission('/portal', 'GET') && !this.hasPermission('/dashboard', 'GET')) {
+            if (this.hasPermission('/dashboard', 'GET') && document.querySelector('#dynamic-content > .welcome-card')) {
+                this.navigate('/dashboard', '/api/dashboard');
+            } else if (this.hasPermission('/portal', 'GET') && !this.hasPermission('/dashboard', 'GET')) {
                 this.navigate('/portal', '/api/portal');
             }
         }
@@ -460,7 +454,7 @@ const SGR = {
             const bloque = item.bloque_nombre || null;
             if (bloque !== bloqueActual) {
                 if (bloque) {
-                    html += `<div class="nav-group-label">${bloque}</div>`;
+                    html += `<div class="nav-group-label">${SGR_Router.esc(bloque)}</div>`;
                 } else if (bloqueActual !== undefined) {
                     // Vuelve a haber módulos sin bloque tras uno agrupado: separador neutro
                     html += `<div class="nav-group-divider"></div>`;
@@ -498,9 +492,9 @@ const SGR = {
         const icon = item.icono || 'folder';
 
         let html = `<div class="nav-item${hasChildren ? ' has-children' : ''}">
-            <a class="nav-link" data-ruta="${item.ruta}" data-endpoint="${item.endpoint || ''}" href="#">
+            <a class="nav-link" data-ruta="${SGR_Router.esc(item.ruta)}" data-endpoint="${SGR_Router.esc(item.endpoint || '')}" href="#">
                 <span class="nav-icon">${this.getIcon(icon)}</span>
-                <span class="nav-label">${item.nombre}</span>
+                <span class="nav-label">${item.ruta === '/dashboard' ? 'Inicio' : SGR_Router.esc(item.nombre)}</span>
                 ${hasChildren ? `<span class="nav-toggle" title="Mostrar/ocultar submenú">${this.getIcon('chevron-right')}</span>` : ''}
             </a>`;
 
@@ -546,7 +540,7 @@ const SGR = {
             user: 'user',
         };
         const lucideName = icons[name] || name || 'circle';
-        return `<i data-lucide="${lucideName}"></i>`;
+        return `<i data-lucide="${/^[\w-]+$/.test(lucideName) ? lucideName : 'circle'}"></i>`;
     },
 
     // ========================================================
@@ -564,9 +558,16 @@ const SGR = {
         }
 
         // Marcar link activo
-        document.querySelectorAll('.nav-link').forEach(l => l.classList.remove('active'));
-        const active = document.querySelector(`.nav-link[data-ruta="${ruta}"]`);
-        if (active) active.classList.add('active');
+        this.actualizarFecha();
+        document.querySelectorAll('.nav-link').forEach(l => {
+            l.classList.remove('active');
+            l.removeAttribute('aria-current');
+        });
+        const active = document.querySelector(`.nav-link[data-ruta="${CSS.escape(ruta)}"]`);
+        if (active) {
+            active.classList.add('active');
+            active.setAttribute('aria-current', 'page');
+        }
 
         // Actualizar título
         const titleEl = document.getElementById('page-title');
@@ -703,6 +704,7 @@ const SGR = {
 
         document.getElementById('btn-perfil-guardar-telefono').addEventListener('click', () => this.guardarTelefonoPerfil());
         document.getElementById('btn-perfil-cambiar-password').addEventListener('click', () => this.cambiarPasswordPerfil());
+        document.getElementById('btn-perfil-telegram')?.addEventListener('click', () => this.vincularTelegramPerfil());
 
         // Cerrar con Escape
         document.addEventListener('keydown', (e) => {
@@ -732,6 +734,10 @@ const SGR = {
             document.getElementById('perfil-nombre-display').value = `${p.nombres || ''} ${p.apellidos || ''}`.trim();
             document.getElementById('perfil-email-display').value = p.email || '';
             document.getElementById('perfil-telefono').value = p.telefono || '';
+            const tg = document.getElementById('perfil-telegram-estado');
+            if (tg) tg.textContent = p.telegram_chat_id ? 'Tu Telegram está vinculado a ObraSync.' : 'Aún no vinculas tu Telegram: recibirías los avisos operativos (ruta, entregas) por el bot.';
+            const tgCod = document.getElementById('perfil-telegram-codigo');
+            if (tgCod) tgCod.style.display = 'none';
         } else {
             this.toast((data && data.message) || 'No se pudo cargar el perfil.', 'error');
         }
@@ -754,6 +760,25 @@ const SGR = {
             this.toast('Teléfono actualizado correctamente.', 'success');
         } else {
             this.toast((data && data.message) || 'No se pudo actualizar el teléfono.', 'error');
+        }
+    },
+
+    async vincularTelegramPerfil() {
+        const btn = document.getElementById('btn-perfil-telegram');
+        const caja = document.getElementById('perfil-telegram-codigo');
+        btn.disabled = true;
+        const data = await this.api('/api/auth/telegram', { method: 'POST' });
+        btn.disabled = false;
+        if (data && data.success) {
+            caja.style.display = 'block';
+            caja.innerHTML = '';
+            const strong = document.createElement('strong');
+            strong.textContent = 'Código: ';
+            const code = document.createElement('code');
+            code.textContent = data.data.codigo;
+            caja.append(strong, code, document.createElement('br'), document.createTextNode(data.data.instrucciones));
+        } else {
+            this.toast((data && data.message) || 'No se pudo generar el código.', 'error');
         }
     },
 

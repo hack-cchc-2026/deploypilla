@@ -4,7 +4,7 @@
  * Carga el layout y el contenido se inyecta dinámicamente via JS
  */
 $title = 'ObraSync - Trazabilidad de pedidos en obra';
-$pageTitle = 'Dashboard';
+$pageTitle = 'Inicio';
 $extraJs = ['/assets/js/router.js'];
 
 ob_start();

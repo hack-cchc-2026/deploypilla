@@ -145,6 +145,51 @@ class MensajeriaModel
         return $c;
     }
 
+    /** Genera/guarda el código de vínculo de Telegram del propio usuario (10 min de vigencia). */
+    public function generarCodigoTelegramUsuario(string $idUsuario, string $codigo, string $expira): void
+    {
+        $this->db->query(
+            'UPDATE sis.Usuarios SET TelegramCodigo = :c, TelegramCodigoExpira = :e WHERE IdUsuario = :u AND Activo = 1',
+            [':c' => $codigo, ':e' => $expira, ':u' => $idUsuario]
+        );
+    }
+
+    /** /start <codigo>: enlaza el chat con el usuario dueño del código (se consume al usarlo). */
+    public function vincularTelegramUsuario(string $codigo, int $chatId): ?array
+    {
+        $u = $this->db->fetchOne(
+            "SELECT u.IdUsuario, p.Nombres, p.Apellidos, u.Email FROM sis.Usuarios u
+             LEFT JOIN sis.UsuariosPerfiles p ON p.IdUsuario = u.IdUsuario
+             WHERE u.TelegramCodigo = :c AND u.TelegramCodigoExpira > SYSDATETIMEOFFSET() AND u.Activo = 1",
+            [':c' => $codigo]
+        );
+        if (!$u) {
+            return null;
+        }
+        // Un chat no puede quedar enlazado a dos usuarios a la vez
+        $this->db->query(
+            'UPDATE sis.Usuarios SET TelegramChatId = NULL WHERE TelegramChatId = :chat AND IdUsuario <> :id',
+            [':chat' => $chatId, ':id' => $u['IdUsuario']]
+        );
+        $this->db->query(
+            'UPDATE sis.Usuarios
+             SET TelegramChatId = :chat, TelegramCodigo = NULL, TelegramCodigoExpira = NULL
+             WHERE IdUsuario = :id',
+            [':chat' => $chatId, ':id' => $u['IdUsuario']]
+        );
+        return $u;
+    }
+
+    /** TelegramChatId de un usuario interno (null si no lo vinculó). */
+    public function chatIdDeUsuario(string $idUsuario): ?int
+    {
+        $chat = $this->db->fetchColumn(
+            'SELECT TelegramChatId FROM sis.Usuarios WHERE IdUsuario = :u AND Activo = 1',
+            [':u' => $idUsuario]
+        );
+        return $chat !== null && $chat !== false ? (int) $chat : null;
+    }
+
     // ========================================================
     // CONVERSACIONES
     // ========================================================
@@ -262,11 +307,59 @@ class MensajeriaModel
     public function mensaje(int $id): ?array
     {
         return $this->db->fetchOne(
-            'SELECT m.*, c.IdContacto, c.Canal, c.Asunto
-             FROM prc.Mensajes m JOIN prc.Conversaciones c ON c.IdConversacion = m.IdConversacion
-             WHERE m.IdMensaje = :id',
+            "SELECT m.*, c.IdContacto, CASE WHEN m.IdEnlaceRecepcion IS NOT NULL OR m.NumeroRecordatorio IS NOT NULL THEN 'EMAIL' ELSE c.Canal END AS Canal,
+                    c.Asunto, e.IdEventoSalida, CONVERT(varchar(36), e.IdUsuario) AS UsuarioRecepcion,
+                    ev.FechaEvento AS Salida, ev.FechaEstimadaEntrega AS EtaSalida
+             FROM prc.Mensajes m
+             LEFT JOIN prc.Conversaciones c ON c.IdConversacion = m.IdConversacion
+             LEFT JOIN prc.PedidosEnlaces e ON e.IdPedidoEnlace = m.IdEnlaceRecepcion
+             LEFT JOIN prc.PedidosEventos ev ON ev.IdPedidoEvento = e.IdEventoSalida AND ev.IdOrdenCompra = e.IdOrdenCompra
+                AND ev.EstadoAnterior = 'ENTREGADO_A_TRANSPORTISTA' AND ev.EstadoNuevo = 'EN_RUTA'
+             WHERE m.IdMensaje = :id",
             [':id' => $id]
         );
+    }
+
+    public function vincularAvisoProveedor(int $mensaje, string $hash): void
+    {
+        $this->db->query(
+            "UPDATE m SET IdEventoAgente=ev.IdPedidoEvento, CorreoAgente=e.CorreoDestino,
+                    DestinatarioAgente=CONCAT('proveedor:',e.IdContacto)
+             FROM prc.Mensajes m JOIN prc.PedidosEnlaces e ON e.TokenHash=:hash AND e.Proposito='PROVEEDOR'
+             CROSS APPLY (SELECT TOP 1 IdPedidoEvento FROM prc.PedidosEventos
+                 WHERE IdOrdenCompra=e.IdOrdenCompra AND Activo=1 AND (EstadoAnterior IS NULL OR EstadoAnterior<>EstadoNuevo)
+                 ORDER BY IdPedidoEvento DESC) ev
+             WHERE m.IdMensaje=:id", [':hash'=>$hash, ':id'=>$mensaje]
+        );
+    }
+
+    public function registrarRespuestaEtapa(string $correo, array $referencias): ?int
+    {
+        foreach (array_slice(array_unique($referencias), 0, 20) as $ref) {
+            $aviso = $this->db->fetchOne(
+                "SELECT IdMensaje,IdEventoAgente FROM prc.Mensajes WHERE IdExterno=:ref AND CorreoAgente=:correo
+                 AND IdEventoAgente IS NOT NULL AND Activo=1 AND Estado='ENVIADO'",
+                [':ref'=>$ref, ':correo'=>$correo]
+            );
+            if ($aviso) {
+                $this->db->query('UPDATE prc.Mensajes SET RespondidoEn=SYSDATETIMEOFFSET()
+                    WHERE IdMensaje=:id AND RespondidoEn IS NULL', [':id'=>$aviso['IdMensaje']]);
+                return (int) $aviso['IdEventoAgente'];
+            }
+        }
+        return null;
+    }
+
+    public function encolarRecepcion(int $enlace, string $cuerpo): int
+    {
+        $e = $this->db->fetchOne('SELECT IdEventoSalida,CorreoDestino,IdUsuario FROM prc.PedidosEnlaces
+            WHERE IdPedidoEnlace=:id', [':id'=>$enlace]);
+        return (int) $this->db->insert('prc.Mensajes', [
+            'IdEventoAgente' => $e['IdEventoSalida'], 'CorreoAgente' => $e['CorreoDestino'],
+            'DestinatarioAgente' => 'recepcion:' . $e['IdUsuario'],
+            'IdEnlaceRecepcion' => $enlace, 'Direccion' => 'SALIENTE', 'RemitenteTipo' => 'AGENTE',
+            'Cuerpo' => $cuerpo, 'Estado' => 'EN_COLA', 'UsuarioCreacion' => 'SISTEMA',
+        ]);
     }
 
     public function encolarSaliente(int $idConversacion, string $cuerpo, string $remitenteTipo, ?string $idUsuario, string $usuario, ?string $html = null): int
@@ -557,9 +650,10 @@ class MensajeriaModel
      * Reclama un lote de mensajes pendientes marcándolos ENVIANDO.
      * @return int[] ids reclamados
      */
-    public function reclamarPendientes(int $limite): array
+    public function reclamarPendientes(int $limite, bool $soloRecordatorios = false): array
     {
         $limite = max(1, min(50, $limite));
+        $filtro = $soloRecordatorios ? 'NumeroRecordatorio IS NOT NULL' : 'NumeroRecordatorio IS NULL';
         $stmt = $this->db->query(
             "SET NOCOUNT ON;
              DECLARE @t TABLE (IdMensaje INT);
@@ -567,6 +661,7 @@ class MensajeriaModel
                 SET Estado = 'ENVIANDO', Intentos = Intentos + 1
              OUTPUT INSERTED.IdMensaje INTO @t
              WHERE Estado = 'EN_COLA' AND Activo = 1
+               AND {$filtro}
                AND (ProximoIntento IS NULL OR ProximoIntento <= SYSDATETIMEOFFSET());
              SELECT IdMensaje FROM @t ORDER BY IdMensaje;"
         );

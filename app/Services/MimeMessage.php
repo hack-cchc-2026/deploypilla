@@ -46,7 +46,7 @@ class MimeMessage
         $m->asunto       = self::decodificarCabecera($cab['subject'] ?? '');
 
         $texto = self::textoDeParte($cab, $cuerpoRaw);
-        $m->cuerpo = self::sinCita($texto);
+        $m->cuerpo = preg_replace('~(/o/(?:(?:proveedor|recepcion)/gestion|despacho/iniciar))#[a-f0-9]{64}~i', '$1', self::sinCita($texto));
 
         $m->para = self::direcciones($cab['to'] ?? '');
         $m->cc = self::direcciones($cab['cc'] ?? '');

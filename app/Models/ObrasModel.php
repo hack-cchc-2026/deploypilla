@@ -50,7 +50,8 @@ class ObrasModel
     public function ficha(int $id): ?array
     {
         return $this->db->fetchOne(
-            'SELECT IdObra, Nombre, Direccion, ResponsableRecepcion, CapacidadRecepcion, FechaCreacion FROM prc.Obras WHERE IdObra = :id AND Activo = 1',
+            'SELECT IdObra, Nombre, Direccion, ResponsableRecepcion, IdResponsableRecepcion, CapacidadRecepcion, FechaCreacion
+             FROM prc.Obras WHERE IdObra = :id AND Activo = 1',
             [':id' => $id]
         );
     }
@@ -114,16 +115,22 @@ class ObrasModel
     public function crear(array $d, string $usuario): int
     {
         return (int) $this->db->insert('prc.Obras', [
-            'Nombre' => $d['nombre'], 'Direccion' => $d['direccion'], 'ResponsableRecepcion' => $d['responsable'],
+            'Nombre' => $d['nombre'], 'Direccion' => $d['direccion'], 'ResponsableRecepcion' => $d['responsable'] ?? null,
+            'IdResponsableRecepcion' => $d['idResponsableRecepcion'] ?? null,
             'CapacidadRecepcion' => $d['capacidad'] ?? null, 'UsuarioCreacion' => $usuario,
         ]);
     }
 
     public function actualizar(int $id, array $d): void
     {
+        $campos = ['Nombre' => $d['nombre'], 'Direccion' => $d['direccion'], 'CapacidadRecepcion' => $d['capacidad'] ?? null];
+        if (array_key_exists('idResponsableRecepcion', $d)) {
+            $campos['IdResponsableRecepcion'] = $d['idResponsableRecepcion'];
+            $campos['ResponsableRecepcion'] = $d['responsable'];
+        }
         $this->db->update(
             'prc.Obras',
-            ['Nombre' => $d['nombre'], 'Direccion' => $d['direccion'], 'ResponsableRecepcion' => $d['responsable'], 'CapacidadRecepcion' => $d['capacidad'] ?? null],
+            $campos,
             'IdObra = :id AND Activo = 1',
             [':id' => $id]
         );

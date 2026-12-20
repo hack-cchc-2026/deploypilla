@@ -142,6 +142,28 @@ class Response
     }
 
     /**
+     * Enviar un archivo binario (adjunto almacenado)
+     *
+     * @param string $contenido Bytes del archivo
+     * @param string $tipo      Content-Type real (p. ej. application/pdf)
+     * @param string|null $nombre Nombre original para Content-Disposition (se sanea)
+     * @param bool $inline      true = mostrar en el navegador, false = forzar descarga
+     */
+    public function binary(string $contenido, string $tipo, ?string $nombre = null, bool $inline = true): void
+    {
+        $this->setHeader('Content-Type', $tipo);
+        $this->setHeader('Content-Length', (string) strlen($contenido));
+        $this->setHeader('X-Content-Type-Options', 'nosniff');
+        if ($nombre !== null) {
+            $seguro = preg_replace('/[^\p{L}\p{N} ._\-]/u', '', $nombre) ?? 'archivo';
+            $seguro = trim(str_replace('"', '', $seguro)) ?: 'archivo';
+            $this->setHeader('Content-Disposition', ($inline ? 'inline' : 'attachment') . '; filename="' . $seguro . '"');
+        }
+        $this->body = $contenido;
+        $this->send();
+    }
+
+    /**
      * Redireccionar
      */
     public function redirect(string $url, int $statusCode = 302): void

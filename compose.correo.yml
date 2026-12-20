@@ -25,6 +25,9 @@ services:
       DB_USER: ${CORREO_DB_USER:-sa}
       DB_PASSWORD: ${CORREO_DB_PASSWORD:-${DB_PASSWORD:?}}
       TOKEN_SECRET: ${TOKEN_SECRET:?}
+      APP_URL: ${APP_URL:-http://localhost:8081}
+      # El worker de mensajería entrega los avisos; este agente solo los encola.
+      PROVEEDOR_COLA_EMAIL: ${MAIL_USER:+1}
       CORREO_OLLAMA_MODEL: ${CORREO_OLLAMA_MODEL:-}
       GMAIL_MAILBOX: ${GMAIL_MAILBOX:-}
       GMAIL_IMAP_USER: ${GMAIL_IMAP_USER:-}

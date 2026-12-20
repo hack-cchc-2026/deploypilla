@@ -123,6 +123,17 @@ class OcCorreoService
         } catch (\Throwable) {
             return true;   // ya estaba registrado
         }
+        // Persistir adjuntos del correo (ya validados por MimeMessage); un fallo no frena el pipeline
+        foreach ($msg->adjuntos as $adj) {
+            try {
+                (new \App\Models\AdjuntosCorreoModel())->guardar([
+                    'IdIngresoCorreo' => $id, 'NombreArchivo' => $adj['nombre'],
+                    'ContentType' => $adj['mime'], 'bin' => $adj['datos'],
+                ]);
+            } catch (\Throwable $e) {
+                Logger::warning('OC por correo: no se pudo guardar adjunto', ['nombre' => $adj['nombre'] ?? '', 'error' => $e->getMessage()]);
+            }
+        }
         $recientes = (int) $this->db->fetchColumn(
             'SELECT COUNT(*) FROM prc.IngresosCorreo WHERE IdUsuario = :u AND FechaCreacion > DATEADD(hour, -1, SYSDATETIMEOFFSET())',
             [':u' => $idUsuario]
@@ -314,6 +325,9 @@ TXT;
             'UPDATE prc.IngresosCorreo SET Estado = :e, IdOrdenCompra = :o, Detalle = :d WHERE IdIngresoCorreo = :i',
             [':e' => $estado, ':o' => $idOrden, ':d' => $detalle !== null ? mb_substr($detalle, 0, 1000) : null, ':i' => $id]
         );
+        if ($idOrden !== null) {
+            (new \App\Models\AdjuntosCorreoModel())->asignarOrdenPorIngreso($id, $idOrden);
+        }
     }
 
     /** Responde al emisor (mismo hilo). Un fallo de envío no debe romper la recepción. */

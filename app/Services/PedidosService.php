@@ -95,6 +95,21 @@ class PedidosService
         ];
     }
 
+    /**
+     * Contexto interno del sistema (sin usuario): solo puede ejecutar las
+     * transiciones con rol SISTEMA (p.ej. la aprobación automática del correo).
+     */
+    public function contextoSistema(): array
+    {
+        return [
+            'idUsuario'  => null,
+            'esAdmin'    => false,
+            'actores'    => ['SISTEMA'],
+            'alcance'    => ['todos' => true],
+            'idContacto' => null,
+        ];
+    }
+
     private function tieneActor(array $ctx, string $actor): bool
     {
         return $ctx['esAdmin'] || in_array($actor, $ctx['actores'], true);
@@ -113,14 +128,20 @@ class PedidosService
             'EMISOR'        => strcasecmp((string) $p['IdEmisor'], $ctx['idUsuario']) === 0,
             'APROBADOR'     => strcasecmp((string) $p['IdEmisor'], $ctx['idUsuario']) !== 0, // BR-07
             'BODEGA_ORIGEN' => $ctx['idContacto'] !== null && (int) $p['IdProveedor'] === $ctx['idContacto'],
-            'REPARTIDOR'    => $p['IdRepartidor'] !== null && strcasecmp((string) $p['IdRepartidor'], $ctx['idUsuario']) === 0,
+            'REPARTIDOR'    => $p['IdRepartidor'] !== null
+                ? strcasecmp((string) $p['IdRepartidor'], (string) $ctx['idUsuario']) === 0
+                : ($ctx['alcance']['despacho'] ?? null) === (int) $p['IdOrdenCompra'],
             'RECEPCIONISTA' => true,
+            'SISTEMA'       => true, // solo lo trae el contexto interno (contextoSistema)
             default         => false,
         };
     }
 
     public function visible(array $ctx, array $p): bool
     {
+        if (isset($ctx['alcance']['despacho'])) {
+            return $ctx['alcance']['despacho'] === (int) $p['IdOrdenCompra'];
+        }
         if (!empty($ctx['alcance']['todos'])) {
             return true;
         }
@@ -387,6 +408,7 @@ class PedidosService
         $r = [
             'id'                   => (int) $p['IdOrdenCompra'],
             'numeroOC'             => $p['NumeroOC'],
+            'registro'             => self::iso($p['FechaCreacion']),
             'estado'               => $p['EstadoActual'],
             'obra'                 => ['id' => (int) $p['IdObra'], 'nombre' => $p['ObraNombre']],
             'proveedor'            => ['id' => (int) $p['IdProveedor'], 'nombre' => $p['ProveedorNombre'], 'organizacion' => $p['ProveedorOrganizacion']],
@@ -471,6 +493,38 @@ class PedidosService
         return ['pedidos' => $lista, 'resumen' => $kpi];
     }
 
+    public function seguimiento(array $ctx, int $id): array
+    {
+        $p = $this->model->pedido($id);
+        if (!$p || !$this->visible($ctx, $p)) {
+            throw new PedidosException('Pedido no encontrado.', 404);
+        }
+        $d = $this->resumenPedido($p, self::evaluarRiesgo($p, self::ahora(), $this->cfg));
+        unset($d['plazoPagoDias'], $d['totalItems']);
+        $d['destinoEtapa'] = (new EnlacesService($this))->destinoEtapa($ctx, $p);
+        $d['relacionados'] = [];
+        $padre = $d['idOrdenCompraPadre'];
+        $relacionados = $padre ? [$this->model->pedido($padre)] : $this->model->retiros($id);
+        foreach ($relacionados as $r) {
+            if ($r && $this->visible($ctx, $r)) {
+                $d['relacionados'][] = ['id' => (int) $r['IdOrdenCompra'], 'numeroOC' => $r['NumeroOC'], 'estado' => $r['EstadoActual']];
+            }
+        }
+        unset($d['idOrdenCompraPadre'], $d['numeroPadre']);
+        $d['eventos'] = [];
+        foreach ($this->model->eventos($id) as $e) {
+            if ($e['EstadoAnterior'] === $e['EstadoNuevo']) {
+                continue;
+            }
+            $d['eventos'][] = [
+                'estadoNuevo' => $e['EstadoNuevo'], 'fecha' => self::iso($e['FechaEvento']),
+                'actor' => $e['Actor'], 'rol' => $e['RolActor'], 'canal' => $e['CanalOrigen'],
+                'eta' => self::iso($e['FechaEstimadaEntrega']),
+            ];
+        }
+        return $d;
+    }
+
     /** Detalle completo: cabecera, líneas, línea de tiempo y acciones disponibles para el usuario. */
     public function detalle(array $ctx, int $id): array
     {
@@ -516,6 +570,20 @@ class PedidosService
             'puedeEditar'         => in_array($p['EstadoActual'], ['BORRADOR', 'DEVUELTA_EMISOR'], true)
                                      && $this->puedeActuarComo($ctx, 'EMISOR', $p),
         ];
+        if ($p['EstadoActual'] === 'EN_INSPECCION_RECEPCION' && $this->puedeActuarComo($ctx, 'RECEPCIONISTA', $p)) {
+            $informadas = array_filter($items, static fn($i) => $i['despachada'] !== null);
+            $base['inspeccion'] = ['parcial' => count($informadas) < count($items) && !empty($informadas)];
+            if (!$informadas) {
+                $base['acciones'] = array_values(array_filter($base['acciones'], static fn($a) =>
+                    in_array($a['estadoNuevo'], ['RECEPCION_CONFORME', 'RECEPCION_PARCIAL'], true)));
+                foreach ($base['acciones'] as &$accion) {
+                    $accion['items'] = 'NINGUNO';
+                    $accion['requiereObservacion'] = $accion['requiereEvidencia'] = false;
+                }
+                unset($accion);
+            }
+        }
+
         // Orden de compra con entregas: sus retiros y el saldo por producto
         if (($p['Tipo'] ?? 'COMPRA') === 'COMPRA') {
             $retiros = $this->model->retiros($id);
@@ -847,6 +915,20 @@ class PedidosService
         ];
         $ahora = self::ahora();
 
+        $itemsBd = $this->model->items((int) $p['IdOrdenCompra']);
+        $lineas = $t['ItemsRequeridos'] === 'RECEPCION'
+            ? array_filter($itemsBd, static fn($i) => $i['CantidadDespachada'] !== null)
+            : $itemsBd;
+        // La ausencia de detalle se determina desde la BD, nunca desde el formulario.
+        if ($p['EstadoActual'] === 'EN_INSPECCION_RECEPCION' && $t['Rol'] === 'RECEPCIONISTA' && !$lineas) {
+            if (!in_array($estadoNuevo, ['RECEPCION_CONFORME', 'RECEPCION_PARCIAL'], true) || !empty($in['items'])) {
+                throw new PedidosException('Sin detalle de despacho solo se admite una decisión global.', 422);
+            }
+            $t['RequiereObservacion'] = $t['RequiereEvidencia'] = false;
+            $t['ItemsRequeridos'] = 'NINGUNO';
+            $datos['hayDiferencias'] = $estadoNuevo === 'RECEPCION_PARCIAL';
+        }
+
         // Observaciones
         $obs = self::textoLimpio($in['observaciones'] ?? null, 1000);
         $datos['observaciones'] = $obs;
@@ -877,9 +959,8 @@ class PedidosService
         }
 
         // Líneas (BR-02)
-        $itemsBd = $this->model->items((int) $p['IdOrdenCompra']);
         if ($t['ItemsRequeridos'] !== 'NINGUNO') {
-            $this->validarItems($t, $itemsBd, $in['items'] ?? null, $datos, $err);
+            $this->validarItems($t, $lineas, $in['items'] ?? null, $datos, $err);
         }
 
         // Evidencia (BR-05)
@@ -896,6 +977,16 @@ class PedidosService
                 $err['transportista'] = 'Indique el nombre de quien retira (transportista).';
             } else {
                 $datos['transportista'] = $nombre;
+            }
+            // Repartidor del sistema: si se informa un usuario con rol Repartidor queda asignado
+            // (con él puede operar los pasos de ruta y recibir el seguimiento por Telegram)
+            $idRep = isset($in['idRepartidor']) ? trim((string) $in['idRepartidor']) : '';
+            if ($idRep !== '') {
+                if (preg_match('/^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/i', $idRep) && $this->model->usuarioEsRepartidor($idRep)) {
+                    $datos['idRepartidor'] = $idRep;
+                } else {
+                    $err['idRepartidor'] = 'El repartidor debe ser un usuario activo con rol Repartidor.';
+                }
             }
         }
 
@@ -928,6 +1019,10 @@ class PedidosService
             }
         }
 
+        if (count($porSku) !== count($itemsBd) || count($crudos) !== count($itemsBd)) {
+            $err['items'] = 'Informe una cantidad por cada producto de esta entrega.';
+            return;
+        }
         $hayDif = false;
         $normal = [];
         foreach ($itemsBd as $b) {
@@ -939,18 +1034,20 @@ class PedidosService
             $it = $porSku[$clave];
             $cant = self::cantidad($it[$campo] ?? null);
             $solicitada = (float) $b['CantidadSolicitada'];
+            $esperada = $campo === 'cantidadRecibida' ? (float) $b['CantidadDespachada'] : $solicitada;
             if ($cant === null) {
                 $err["items.{$b['SKU']}"] = "SKU {$b['SKU']}: cantidad inválida.";
                 continue;
             }
-            if ($cant > $solicitada + 0.005) {
-                $err["items.{$b['SKU']}"] = "SKU {$b['SKU']}: no puede superar lo solicitado ({$solicitada}). Registre el exceso en observaciones.";
+            if ($cant > $esperada + 0.005) {
+                $limite = $campo === 'cantidadRecibida' ? 'despachado' : 'solicitado';
+                $err["items.{$b['SKU']}"] = "SKU {$b['SKU']}: no puede superar lo {$limite} ({$esperada}).";
                 continue;
             }
             $estadoItem = 'OK';
             if ($t['ItemsRequeridos'] === 'RECEPCION') {
                 $danado = isset($it['estadoItem']) && strtoupper((string) $it['estadoItem']) === 'DANADO';
-                if ($cant < $solicitada - 0.005) {
+                if ($cant < $esperada - 0.005) {
                     $estadoItem = 'FALTANTE';
                 } elseif ($danado) {
                     $estadoItem = 'DANADO';
@@ -973,7 +1070,7 @@ class PedidosService
         if ($destino === 'RECEPCION_CONFORME' && $hayDif) {
             $err['items'] = 'Hay faltantes o daños: registre la recepción como parcial, no como conforme.';
         } elseif ($destino === 'RECEPCION_PARCIAL' && !$hayDif) {
-            $err['items'] = 'No hay diferencias entre lo solicitado y lo recibido: use recepción conforme.';
+            $err['items'] = 'No hay diferencias entre lo despachado y lo recibido: use recepción conforme.';
         } elseif ($destino === 'EN_PREPARACION' && $hayDif) {
             $err['items'] = 'Hay diferencias de stock: use "Informar diferencias de stock".';
         } elseif ($destino === 'REVISION_CON_DIFERENCIAS' && !$hayDif) {
@@ -1056,6 +1153,9 @@ class PedidosService
             if ($d['transportista'] !== null) {
                 $extra['Transportista'] = $d['transportista'];
             }
+            if ($d['idRepartidor'] !== null || ($d['transportista'] !== null && isset($ctx['externo']))) {
+                $extra['IdRepartidor'] = $d['idRepartidor'];
+            }
             if ($d['estadoNuevo'] === 'INGRESADO_A_BODEGA') {
                 $extra['FechaIngresoBodega'] = date('c');
             }
@@ -1087,7 +1187,7 @@ class PedidosService
                 'observaciones' => $d['observaciones'],
                 'evidenciaJson' => $d['evidencia'] ? json_encode($d['evidencia'], JSON_UNESCAPED_UNICODE) : null,
                 'itemsJson' => json_encode($fotoItems, JSON_UNESCAPED_UNICODE),
-            ], (string) $usuario);
+            ], $ctx['externo'] ?? (string) $usuario);
 
             return [
                 'pedido' => $p, 'estadoAnterior' => $p['EstadoActual'], 'estadoNuevo' => $d['estadoNuevo'],
@@ -1101,6 +1201,7 @@ class PedidosService
 
         Audit::log('PEDIDO_TRANSICION', 'OrdenCompra', (string) $id, [
             'numeroOC' => $p['NumeroOC'], 'de' => $r['estadoAnterior'], 'a' => $r['estadoNuevo'], 'rol' => $r['rol'], 'canal' => $canal,
+            'actorExterno' => $ctx['externo'] ?? null,
         ], null, $ctx['idUsuario']);
 
         if (in_array($r['estadoNuevo'], self::ESTADOS_FINALES, true)) {
@@ -1111,6 +1212,12 @@ class PedidosService
             }
         }
         $this->notificarProveedor($p, $r['estadoNuevo'], $r['hayDiferencias']);
+        if ($r['estadoAnterior'] === 'ENTREGADO_A_TRANSPORTISTA' && $r['estadoNuevo'] === 'EN_RUTA') {
+            $this->avisarSalidaAlResponsable($p, $r['idEvento']);
+        }
+        if (in_array($r['estadoNuevo'], ['ENTREGADO_A_TRANSPORTISTA', 'EN_RUTA'], true)) {
+            $this->avisarSeguimientoTelegram($id, $r['estadoNuevo']);
+        }
         if (($p['Tipo'] ?? 'COMPRA') === 'RETIRO' && $r['estadoNuevo'] === 'INGRESADO_A_BODEGA' && !empty($p['IdOrdenCompraPadre'])) {
             $this->cerrarSiCompleta((int) $p['IdOrdenCompraPadre']);
         }
@@ -1148,7 +1255,7 @@ class PedidosService
             }
             $solicitada = (float) $r['CantidadSolicitada'];
             if ($r['EstadoActual'] === 'INGRESADO_A_BODEGA') {
-                $recibida = $r['CantidadRecibida'] !== null ? (float) $r['CantidadRecibida'] : $solicitada;
+                $recibida = (float) ($r['CantidadRecibida'] ?? 0);
                 $saldo[$r['SKU']]['programada'] += $recibida;
                 $saldo[$r['SKU']]['recibida'] += $recibida;
             } else {
@@ -1391,9 +1498,6 @@ class PedidosService
         $cuerpo = "Se programó el retiro {$retiro['NumeroOC']} de la orden de compra {$padre['NumeroOC']}.\n"
             . 'Obra: ' . $retiro['ObraNombre'] . "\n" . ($ventana ? "Ventana de entrega: {$ventana}\n" : '')
             . "Productos de este retiro:\n{$lineas}\n";
-        $enlace = $url !== null
-            ? "\nActualice el estado desde su celular, sin contraseña (el enlace vale " . (int) $this->cfg['enlace_horas'] . " h):\n{$url}\n"
-            : "\nActualice el estado ingresando a ObraSync, en la pantalla Pedidos. Si aún no tiene acceso, solicítelo a quien le envió la orden.\n";
         $ms = new MensajeriaService();
         try {
             if (!empty($retiro['ProveedorIdUsuario'])) {
@@ -1403,8 +1507,7 @@ class PedidosService
             Logger::warning('No se pudo avisar el retiro por el chat', ['retiro' => $retiro['NumeroOC'], 'error' => $e->getMessage()]);
         }
         try {
-            $ms->enviar((int) $retiro['IdProveedor'], 'EMAIL', "Hola,\n\n" . $cuerpo . "\nQué debe hacer:\n1. Revisar el stock y confirmar la preparación de este retiro.\n2. Ir actualizando su estado (en revisión, en preparación, empacado, listo para retiro)." . "\n" . $enlace . "\nGracias.",
-                "Retiro {$retiro['NumeroOC']} programado: actualice su estado", null, 'AGENTE', null, 'SISTEMA');
+            $ms->avisarGestion($retiro, "Retiro {$retiro['NumeroOC']} programado: actualice su estado", $cuerpo);
         } catch (\Throwable $e) {
             Logger::warning('No se pudo enviar el correo del retiro', ['retiro' => $retiro['NumeroOC'], 'error' => $e->getMessage()]);
         }
@@ -1413,6 +1516,61 @@ class PedidosService
     // ========================================================
     // NOTIFICACIONES (mejor esfuerzo: nunca rompen la transición)
     // ========================================================
+
+    private function avisarSalidaAlResponsable(array $pedido, int $evento): void
+    {
+        try {
+            $mensaje = $this->model->db()->transaction(function () use ($pedido, $evento) {
+                $enlace = (new EnlacesService($this))->emitirRecepcion($pedido, $evento);
+                return (new MensajeriaService())->avisarRecepcion($enlace, $pedido);
+            });
+            Audit::log('RECEPCION_EN_COLA', 'PedidoEvento', (string) $evento, ['mensaje' => $mensaje], 'sistema');
+        } catch (\Throwable $e) {
+            $motivo = $e instanceof PedidosException || $e instanceof MensajeriaException
+                ? $e->getMessage() : 'No se pudo encolar el aviso de recepción.';
+            Logger::warning($motivo, ['evento' => $evento]);
+            Audit::log('RECEPCION_SIN_AVISO', 'PedidoEvento', (string) $evento, ['motivo' => $motivo], 'sistema');
+        }
+    }
+
+    /** Telegram conserva sus destinatarios, independientemente del correo de recepción. */
+    private function avisarSeguimientoTelegram(int $id, string $estadoNuevo): void
+    {
+        try {
+            $ms = new MensajeriaService();
+            $enlaces = new EnlacesService($this);
+            $p = $this->model->pedido($id);
+            if (!$p) {
+                return;
+            }
+            $horas = (int) $this->cfg['enlace_horas'];
+            $doc = $p['NumeroOC'];
+            $obra = (string) ($p['ObraNombre'] ?? '');
+
+            if ($estadoNuevo === 'ENTREGADO_A_TRANSPORTISTA' && !empty($p['IdRepartidor'])) {
+                $idRep = (string) $p['IdRepartidor'];
+                $url = $enlaces->emitirParaSistema($p, $idRep);
+                $ms->enviarTelegramUsuario($idRep,
+                    "Salió del recinto del proveedor el pedido {$doc} hacia {$obra}."
+                    . ($url !== null ? "\nActualice la ruta y registre la entrega desde este enlace (vale {$horas} h):\n{$url}" : ''));
+            }
+
+            if ($estadoNuevo === 'EN_RUTA') {
+                foreach ($this->model->usuariosConRol('Recepcionista') as $u) {
+                    $idRec = (string) $u['IdUsuario'];
+                    $url = $enlaces->emitirParaSistema($p, $idRec);
+                    if ($url === null) {
+                        continue;
+                    }
+                    $ms->enviarTelegramUsuario($idRec,
+                        "El pedido {$doc} va en ruta hacia {$obra}."
+                        . "\nCuando llegue, apruebe la recepción desde este enlace (vale {$horas} h):\n{$url}");
+                }
+            }
+        } catch (\Throwable $e) {
+            Logger::warning('No se pudo emitir el aviso de seguimiento por Telegram', ['pedido' => $id, 'error' => $e->getMessage()]);
+        }
+    }
 
     private function notificarProveedor(array $p, string $estado, bool $hayDiferencias): void
     {
@@ -1452,12 +1610,12 @@ class PedidosService
             Logger::warning('No se pudo avisar al proveedor por el chat', ['pedido' => $p['IdOrdenCompra'], 'error' => $e->getMessage()]);
         }
         if ($correo) {
-            $this->correoAlProveedorTrasValidacion($p, $url);
+            $this->correoAlProveedorTrasValidacion($p);
         }
     }
 
     /** Correo al proveedor cuando la orden fue validada: qué debe hacer y cómo actualizar el estado. Mejor esfuerzo. */
-    private function correoAlProveedorTrasValidacion(array $p, ?string $url): void
+    private function correoAlProveedorTrasValidacion(array $p): void
     {
         try {
             $obra = (string) ($p['ObraNombre'] ?? '');
@@ -1468,13 +1626,7 @@ class PedidosService
                 . ($obra !== '' ? "Obra: {$obra}\n" : '')
                 . ($ventana ? "Ventana de entrega: {$ventana}\n" : '')
                 . "\nQué debe hacer:\n1. Revisar el stock y confirmar la preparación.\n2. Ir actualizando el estado de la orden (en revisión, en preparación, empacado, listo para retiro).\n\n";
-            $txt .= $url !== null
-                ? "Actualice el estado desde su celular, sin contraseña (el enlace vale " . (int) $this->cfg['enlace_horas'] . " h):\n{$url}\n"
-                : "Actualice el estado ingresando a ObraSync, en la pantalla Pedidos. Si aún no tiene acceso, solicítelo a quien le envió la orden.\n";
-            (new MensajeriaService())->enviar(
-                (int) $p['IdProveedor'], 'EMAIL', $txt . "\nGracias.",
-                "Orden de compra {$p['NumeroOC']} validada: actualice su estado", null, 'AGENTE', null, 'SISTEMA'
-            );
+            (new MensajeriaService())->avisarGestion($p, "Orden de compra {$p['NumeroOC']} validada: actualice su estado", $txt);
         } catch (\Throwable $e) {
             Logger::warning('No se pudo enviar el correo al proveedor tras la validación', ['pedido' => $p['IdOrdenCompra'], 'error' => $e->getMessage()]);
         }

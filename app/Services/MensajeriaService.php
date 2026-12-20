@@ -68,13 +68,15 @@ class MensajeriaService
         ?int $idConversacion = null,
         string $remitenteTipo = 'USUARIO',
         ?string $idUsuario = null,
-        string $etiquetaUsuario = 'SYSTEM'
+        string $etiquetaUsuario = 'SYSTEM',
+        ?string $html = null
     ): array {
         $canal = strtoupper(trim($canal));
         if (!in_array($canal, ['EMAIL', 'TELEGRAM', 'WEB'], true)) {
             throw new MensajeriaException('Canal inválido. Use EMAIL, TELEGRAM o WEB.');
         }
-        if (empty($this->canalesHabilitados()[$canal])) {
+        $soloCola = $canal === 'EMAIL' && $html !== null && getenv('PROVEEDOR_COLA_EMAIL') === '1';
+        if (!$soloCola && empty($this->canalesHabilitados()[$canal])) {
             throw new MensajeriaException('El canal ' . $canal . ' no está configurado en el servidor.', 409);
         }
 
@@ -131,7 +133,7 @@ class MensajeriaService
                 : $this->model->crearConversacion($idContacto, 'EMAIL', $norm, $etiquetaUsuario);
         }
 
-        $idMensaje = $this->model->encolarSaliente($idConversacion, $cuerpo, $remitenteTipo, $idUsuario, $etiquetaUsuario);
+        $idMensaje = $this->model->encolarSaliente($idConversacion, $cuerpo, $remitenteTipo, $idUsuario, $etiquetaUsuario, $html);
         $this->model->tocarConversacion($idConversacion);
 
         Audit::log('MENSAJE_ENCOLADO', 'Mensaje', (string) $idMensaje, [
@@ -141,6 +143,42 @@ class MensajeriaService
         ], null, $idUsuario);
 
         return ['idMensaje' => $idMensaje, 'idConversacion' => $idConversacion];
+    }
+
+    public function avisarRecepcion(int $enlace, array $pedido): int
+    {
+        if (!$this->canalesHabilitados()['EMAIL']) {
+            throw new MensajeriaException('Correo no configurado.', 409);
+        }
+        $proveedor = $pedido['ProveedorOrganizacion'] ?: $pedido['ProveedorNombre'];
+        $chofer = $pedido['Transportista'] ?: 'Sin informar';
+        $desde = self::horaEntrega($pedido['VentanaDesde']);
+        $hasta = self::horaEntrega($pedido['VentanaHasta']);
+        $texto = "Despacho en camino: {$pedido['NumeroOC']}\nObra: {$pedido['ObraNombre']}\n"
+            . "Proveedor: {$proveedor}\nTransportista: {$chofer}\nVentana de entrega: {$desde} a {$hasta}";
+        return $this->model->encolarRecepcion($enlace, $texto);
+    }
+
+    public function avisarGestion(array $pedido, string $asunto, string $texto): array
+    {
+        if (!$this->canalesHabilitados()['EMAIL'] && getenv('PROVEEDOR_COLA_EMAIL') !== '1') {
+            throw new MensajeriaException('Correo no configurado.', 409);
+        }
+        $pedidos = new PedidosService();
+        return $pedidos->model()->db()->transaction(function () use ($pedido, $asunto, $texto, $pedidos) {
+            $url = (new ProveedorEnlaceService($pedidos))->emitir($pedido);
+            $horas = (int) $pedidos->config()['enlace_horas'];
+            $texto .= "\nConfirme cada etapa hasta entregar la carga al transportista. El enlace privado dura {$horas} horas.";
+            $esc = static fn($s) => htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $html = '<!doctype html><html lang="es"><body style="font:16px/1.5 sans-serif;color:#132f47;padding:24px">'
+                . '<h2>ObraSync</h2><p>' . nl2br($esc($texto)) . '</p>'
+                . '<a data-gestion="proveedor" href="' . $esc($url) . '" style="display:inline-block;padding:14px 24px;'
+                . 'border-radius:8px;background:#1456bc;color:white;text-decoration:none;font-weight:bold">Gestionar pedido</a>'
+                . '<p>No reenvíe este correo. Al entregar la carga, muestre solo el QR al transportista.</p></body></html>';
+            $aviso = $this->enviar((int) $pedido['IdProveedor'], 'EMAIL', $texto, $asunto, null, 'AGENTE', null, 'SISTEMA', $html);
+            $this->model->vincularAvisoProveedor($aviso['idMensaje'], hash('sha256', parse_url($url, PHP_URL_FRAGMENT)));
+            return $aviso;
+        });
     }
 
     // ========================================================
@@ -557,15 +595,41 @@ class MensajeriaService
         return $codigo;
     }
 
+    /**
+     * Aviso directo a un usuario interno por su Telegram vinculado.
+     * No propaga errores: sin vínculo o con el envío fallido solo queda el aviso en el log.
+     * @return bool true si el mensaje salió
+     */
+    public function enviarTelegramUsuario(string $idUsuario, string $texto): bool
+    {
+        try {
+            if (empty($this->cfg['telegram']['habilitado'])) {
+                return false;
+            }
+            $chatId = $this->model->chatIdDeUsuario($idUsuario);
+            if ($chatId === null) {
+                Logger::info('Aviso por Telegram omitido: usuario sin chat vinculado', ['usuario' => $idUsuario]);
+                return false;
+            }
+            $this->telegram()->enviarMensaje($chatId, mb_substr($texto, 0, 4000));
+            return true;
+        } catch (\Throwable $e) {
+            Logger::warning('No se pudo avisar al usuario por Telegram', ['usuario' => $idUsuario, 'error' => $e->getMessage()]);
+            return false;
+        }
+    }
+
     // ========================================================
     // COLA DE ENVÍO (la ejecuta el proceso en segundo plano)
     // ========================================================
 
     /** @return array{enviados:int, fallidos:int} */
-    public function procesarCola(): array
+    public function procesarCola(bool $soloRecordatorios = false): array
     {
-        $this->model->recuperarAtascados();
-        $ids = $this->model->reclamarPendientes((int) $this->cfg['cola']['lote_envio']);
+        if (!$soloRecordatorios) {
+            $this->model->recuperarAtascados();
+        }
+        $ids = $this->model->reclamarPendientes((int) $this->cfg['cola']['lote_envio'], $soloRecordatorios);
 
         $enviados = 0;
         $fallidos = 0;
@@ -577,6 +641,9 @@ class MensajeriaService
             $idUsuario = $msg['IdUsuarioRemitente'] ?? null;
             try {
                 $idExterno = $msg['Canal'] === 'EMAIL' ? $this->enviarCorreo($msg) : $this->enviarTelegram($msg);
+                if ($idExterno === null && $msg['NumeroRecordatorio'] !== null) {
+                    continue;
+                }
                 $this->model->marcarEnviado($id, $idExterno);
                 Audit::log('MENSAJE_ENVIADO', 'Mensaje', (string) $id, ['canal' => $msg['Canal']], 'sistema', $idUsuario);
                 $enviados++;
@@ -595,8 +662,48 @@ class MensajeriaService
         return ['enviados' => $enviados, 'fallidos' => $fallidos];
     }
 
-    private function enviarCorreo(array $msg): string
+    private static function horaEntrega(?string $fecha): string
     {
+        return $fecha ? (new \DateTimeImmutable($fecha))->setTimezone(new \DateTimeZone('America/Santiago'))
+            ->format('d/m/Y H:i') : 'Sin informar';
+    }
+
+    private function enviarRecepcion(array $msg, SmtpClient $smtp): string
+    {
+        if (!$msg['Salida']) {
+            throw new MensajeriaException('El aviso no corresponde a una salida.', 409, true);
+        }
+        try {
+            $destino = (new EnlacesService())->destinoRecepcion(
+                (int) $msg['IdEnlaceRecepcion'], (int) $msg['IdEventoSalida'], $msg['UsuarioRecepcion']
+            );
+        } catch (PedidosException) {
+            throw new MensajeriaException('Responsable, correo o enlace de recepción no vigente.', 409, true);
+        }
+        $asunto = 'ObraSync | ' . explode("\n", $msg['Cuerpo'], 2)[0];
+        $texto = $msg['Cuerpo'] . "\nSalida: " . self::horaEntrega($msg['Salida'])
+            . "\nLlegada estimada: " . self::horaEntrega($msg['EtaSalida'])
+            . "\nHorarios de Chile.\n\nCuando llegue el despacho, confirme la llegada y revise la carga."
+            . "\nEl enlace es personal y temporal. No lo reenvíe.";
+        $esc = static fn(string $s) => htmlspecialchars($s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $html = '<!doctype html><html lang="es"><body style="font:16px/1.5 sans-serif;color:#132f47;padding:24px">'
+            . '<h2>ObraSync</h2><p>' . nl2br($esc($texto)) . '</p><a href="' . $esc($destino['url']) . '"'
+            . ' style="display:inline-block;padding:14px 24px;border-radius:8px;background:#1456bc;color:white;'
+            . 'text-decoration:none;font-weight:bold">Gestionar recepción</a></body></html>';
+        $texto .= "\n\nGestionar recepción: " . $destino['url'];
+        return $smtp->enviar($destino['email'], $asunto, $texto, null, null, $html);
+    }
+
+    private function enviarCorreo(array $msg): ?string
+    {
+        $c = $this->cfg['email'];
+        $smtp = new SmtpClient($c['smtp_host'], $c['smtp_port'], $c['usuario'], $c['password'], $c['remitente_nombre']);
+        if ($msg['NumeroRecordatorio'] !== null) {
+            return (new RecordatoriosService())->enviar($msg, $smtp);
+        }
+        if (!empty($msg['IdEnlaceRecepcion'])) {
+            return $this->enviarRecepcion($msg, $smtp);
+        }
         $contacto = $this->model->contacto((int) $msg['IdContacto']);
         if (!$contacto || empty($contacto['Email'])) {
             throw new MensajeriaException('El contacto ya no tiene correo disponible.', 422, true);
@@ -610,11 +717,22 @@ class MensajeriaService
         $enRespuestaA = $previos ? end($previos) : null;
         $referencias  = $previos ? implode(' ', $previos) : null;
 
-        $c = $this->cfg['email'];
-        $smtp = new SmtpClient($c['smtp_host'], $c['smtp_port'], $c['usuario'], $c['password'], $c['remitente_nombre']);
         $html  = !empty($msg['CuerpoHtml']) ? (string) $msg['CuerpoHtml'] : null;
         $texto = (string) $msg['Cuerpo'];
-        if ($html !== null && preg_match('/href="(https?:[^"]+)"/', $html, $m)) {
+        if ($html !== null && str_contains($html, 'data-gestion="proveedor"')) {
+            if (!preg_match('~href="(https?://[^"]+/o/proveedor/gestion#([a-f0-9]{64}))"~', $html, $m)) {
+                throw new MensajeriaException('Enlace de gestión inválido.', 422, true);
+            }
+            try {
+                [$enlace] = (new ProveedorEnlaceService())->resolver($m[2]);
+            } catch (PedidosException $e) {
+                throw new MensajeriaException('El destinatario cambió o el enlace venció.', 409, true);
+            }
+            if ((int) $enlace['IdContacto'] !== (int) $msg['IdContacto'] || strcasecmp($enlace['CorreoDestino'], $contacto['Email']) !== 0) {
+                throw new MensajeriaException('Destinatario de gestión no válido.', 409, true);
+            }
+            $texto .= "\n\nGestionar pedido: " . html_entity_decode($m[1], ENT_QUOTES, 'UTF-8');
+        } elseif ($html !== null && preg_match('/href="(https?:[^"]+)"/', $html, $m)) {
             // Alternativa de texto: el enlace solo viaja en el correo, no se guarda en el texto visible al personal
             $texto .= "\n\nResponder y confirmar: " . html_entity_decode($m[1], ENT_QUOTES, 'UTF-8');
         }
@@ -692,6 +810,16 @@ class MensajeriaService
 
     private function procesarCorreoEntrante(MimeMessage $msg): bool
     {
+        // También pueden contestar usuarios de obra o transporte sin ficha de contacto.
+        $refs = array_merge(MimeMessage::ids($msg->enRespuestaA), array_reverse(MimeMessage::ids($msg->referencias)));
+        $auth = $this->cfg['oc_correo'];
+        if ($refs && !$msg->automatico && $msg->de !== '' && (trim($msg->cuerpo) !== '' || $msg->adjuntos)
+            && (empty($auth['exigir_auth']) || OcCorreoService::autenticado($msg->autenticacion, $msg->de, $auth['auth_servidor']))) {
+            $evento = $this->model->registrarRespuestaEtapa($msg->de, $refs);
+            if ($evento !== null) {
+                Audit::log('AGENTE_RESPUESTA', 'PedidoEvento', (string) $evento, [], 'sistema');
+            }
+        }
         $contacto = $this->model->contactoPorEmail($msg->de);
         // Un usuario interno (Comprador o administrador) que envió una orden de compra al proveedor con el sistema en copia:
         // la ingresa el agente. Si además es un contacto, solo se toma como orden cuando la IA reconoce una orden de compra.
@@ -723,6 +851,16 @@ class MensajeriaService
         $id = $this->model->guardarEntrante($idConv, $cuerpo, $msg->messageId !== '' ? $msg->messageId : null);
         if ($id === null) {
             return false;
+        }
+        foreach ($msg->adjuntos as $adj) {
+            try {
+                (new \App\Models\AdjuntosCorreoModel())->guardar([
+                    'IdMensaje' => $id, 'NombreArchivo' => $adj['nombre'],
+                    'ContentType' => $adj['mime'], 'bin' => $adj['datos'],
+                ]);
+            } catch (\Throwable $e) {
+                Logger::warning('Mensajería: no se pudo guardar adjunto', ['nombre' => $adj['nombre'] ?? '', 'error' => $e->getMessage()]);
+            }
         }
         Audit::log('MENSAJE_RECIBIDO', 'Mensaje', (string) $id, ['canal' => 'EMAIL', 'contacto' => $idContacto], 'sistema');
         return true;
@@ -783,7 +921,7 @@ class MensajeriaService
             }
         }
 
-        // /start <codigo>: vincula el chat con un contacto
+        // /start <codigo>: vincula el chat con un contacto o con un usuario interno
         if (preg_match('#^/start(?:@\w+)?(?:\s+(\S+))?$#u', $texto, $mm)) {
             $codigo = $mm[1] ?? '';
             if ($codigo !== '' && preg_match('/^[A-Za-z0-9]{8,32}$/', $codigo)) {
@@ -791,6 +929,10 @@ class MensajeriaService
                 if ($c) {
                     Audit::log('TELEGRAM_VINCULADO', 'Contacto', (string) $c['IdContacto'], null, 'sistema');
                     $tg->enviarMensaje($chatId, 'Listo, ' . $c['Nombre'] . ': tu Telegram quedó vinculado a ObraSync.');
+                } elseif ($u = $this->model->vincularTelegramUsuario(strtoupper($codigo), $chatId)) {
+                    $nombre = trim((string) ($u['Nombres'] ?? '') . ' ' . (string) ($u['Apellidos'] ?? '')) ?: (string) $u['Email'];
+                    Audit::log('TELEGRAM_VINCULADO', 'Usuario', (string) $u['IdUsuario'], null, 'sistema');
+                    $tg->enviarMensaje($chatId, 'Listo, ' . $nombre . ': tu Telegram quedó vinculado a ObraSync.');
                 } else {
                     $tg->enviarMensaje($chatId, 'El código no es válido o venció. Pide uno nuevo.');
                 }

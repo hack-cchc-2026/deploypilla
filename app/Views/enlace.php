@@ -7,6 +7,8 @@
     <meta name="robots" content="noindex, nofollow">
     <meta name="theme-color" content="#2563eb">
     <title>ObraSync · Mi pedido</title>
+    <link rel="stylesheet" href="/assets/css/inspeccion.css">
+    <script src="/assets/js/inspeccion.js"></script>
     <link rel="icon" type="image/x-icon" href="/favicon.ico">
     <link rel="stylesheet" href="/assets/css/enlace.css?v=<?= (int) @filemtime(BASE_PATH . '/public/assets/css/enlace.css') ?>">
 </head>

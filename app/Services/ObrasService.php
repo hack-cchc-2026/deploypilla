@@ -12,6 +12,7 @@ namespace App\Services;
 
 use App\Core\Audit;
 use App\Models\ObrasModel;
+use App\Models\PedidosModel;
 
 class ObrasService
 {
@@ -265,7 +266,7 @@ class ObrasService
         return $t === '' ? null : mb_substr($t, 0, $max);
     }
 
-    /** @return array{nombre:?string, direccion:?string, responsable:?string, ventanas:array, errores:string[], valida:bool} */
+    /** @return array{nombre:?string, direccion:?string, capacidad:?int, ventanas:array, errores:string[], valida:bool} */
     public function validar(array $d, ?int $exceptoId = null): array
     {
         $errores = [];
@@ -319,7 +320,7 @@ class ObrasService
 
         return [
             'nombre' => $nombre, 'direccion' => self::texto($d['direccion'] ?? null, 250),
-            'responsable' => self::texto($d['responsable'] ?? null, 150), 'ventanas' => $ventanas, 'capacidad' => $capacidad,
+            'ventanas' => $ventanas, 'capacidad' => $capacidad,
             'errores' => $errores, 'valida' => !$errores,
         ];
     }
@@ -360,6 +361,7 @@ class ObrasService
             throw new PedidosException('Obra no encontrada.', 404);
         }
         return self::vista($o) + [
+            'idResponsableRecepcion' => $o['IdResponsableRecepcion'],
             'ventanas' => array_map(fn($v) => ['dia' => (int) $v['DiaSemana'], 'desde' => $v['HoraDesde'], 'hasta' => $v['HoraHasta']], $this->model->ventanas($id)),
             'ordenesActivas' => $this->model->ordenesActivas($id),
             'ordenes' => array_map(fn($x) => [
@@ -370,6 +372,39 @@ class ObrasService
         ];
     }
 
+    public function recepcionistas(array $ctx): array
+    {
+        $this->exigirPermiso($ctx);
+        $usuarios = [];
+        foreach ((new PedidosModel())->usuariosConRol('Recepcionista') as $u) {
+            $usuarios[$u['IdUsuario']] = [
+                'id' => $u['IdUsuario'], 'nombre' => $u['Nombre'] ?: $u['Email'], 'email' => $u['Email'],
+            ];
+        }
+        return array_values($usuarios);
+    }
+
+    private function asignacion(array $ctx, array $d): array
+    {
+        // Omitir el campo conserva el valor histórico; null lo quita expresamente.
+        if (!array_key_exists('idResponsableRecepcion', $d)) {
+            if (!empty($d['responsable'])) {
+                throw new PedidosException('Seleccione un recepcionista del listado.', 422);
+            }
+            return [];
+        }
+        $id = $d['idResponsableRecepcion'];
+        if ($id === null) {
+            return ['idResponsableRecepcion' => null, 'responsable' => null];
+        }
+        foreach ($this->recepcionistas($ctx) as $u) {
+            if (is_string($id) && strcasecmp($id, $u['id']) === 0) {
+                return ['idResponsableRecepcion' => $u['id'], 'responsable' => self::texto($u['nombre'], 150)];
+            }
+        }
+        throw new PedidosException('El responsable debe ser un usuario activo con rol Recepcionista.', 422);
+    }
+
     public function crear(array $ctx, array $d): array
     {
         $this->exigirPermiso($ctx);
@@ -377,8 +412,8 @@ class ObrasService
         if (!$v['valida']) {
             throw new PedidosException('No se pudo guardar la obra.', 422, $v['errores']);
         }
-        $id = $this->model->db()->transaction(function () use ($v, $ctx) {
-            $id = $this->model->crear($v, $ctx['idUsuario']);
+        $id = $this->model->db()->transaction(function () use ($v, $ctx, $d) {
+            $id = $this->model->crear($v + $this->asignacion($ctx, $d), $ctx['idUsuario']);
             $this->model->reemplazarVentanas($id, $v['ventanas'], $ctx['idUsuario']);
             return $id;
         });
@@ -396,8 +431,8 @@ class ObrasService
         if (!$v['valida']) {
             throw new PedidosException('No se pudo guardar la obra.', 422, $v['errores']);
         }
-        $this->model->db()->transaction(function () use ($id, $v, $ctx) {
-            $this->model->actualizar($id, $v);
+        $this->model->db()->transaction(function () use ($id, $v, $ctx, $d) {
+            $this->model->actualizar($id, $v + $this->asignacion($ctx, $d));
             $this->model->reemplazarVentanas($id, $v['ventanas'], $ctx['idUsuario']);
         });
         Audit::log('OBRA_EDITADA', 'Obra', (string) $id, ['nombre' => $v['nombre'], 'horarios' => count($v['ventanas'])], null, $ctx['idUsuario']);

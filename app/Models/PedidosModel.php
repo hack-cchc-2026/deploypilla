@@ -513,27 +513,125 @@ class PedidosModel
     // ENLACES DE ACCIÓN (orquestador por check / chat / voz)
     // ========================================================
 
-    public function crearEnlace(int $idOrdenCompra, string $idUsuario, string $tokenHash, string $expiraEn, ?string $idEmisor): int
+    /** Una fila por pedido, sin multiplicar eventos por líneas de productos. */
+    public function datosChat(array $alcance): array
+    {
+        $params = [];
+        $where = $this->clausulaAlcance($alcance, $params);
+        return $this->db->fetchAll(
+            "SELECT oc.IdOrdenCompra, oc.NumeroOC, oc.IdOrdenCompraPadre, oc.EstadoActual, oc.FechaCreacion,
+                    oc.VentanaDesde, oc.VentanaHasta, oc.FechaEstimadaEntrega, oc.IdProveedor, oc.IdObra,
+                    o.Nombre AS Obra, COALESCE(NULLIF(c.Organizacion,''),c.Nombre) AS Proveedor,
+                    e.Inicio, e.Listo, e.Llegada, e.StockParcial, e.Revisado, e.Inspeccion, e.Diferencia
+             FROM prc.OrdenesCompra oc
+             JOIN prc.Obras o ON o.IdObra=oc.IdObra
+             JOIN prc.Contactos c ON c.IdContacto=oc.IdProveedor
+             OUTER APPLY (
+                SELECT MIN(CASE WHEN EstadoNuevo='EN_PREPARACION' THEN FechaEvento END) Inicio,
+                       MIN(CASE WHEN EstadoNuevo='LISTO_PARA_RETIRO' THEN FechaEvento END) Listo,
+                       MIN(CASE WHEN EstadoNuevo='ENTREGADO_EN_DESTINO' THEN FechaEvento END) Llegada,
+                       MAX(CASE WHEN EstadoNuevo='REVISION_CON_DIFERENCIAS' THEN 1 ELSE 0 END) StockParcial,
+                       MAX(CASE WHEN EstadoNuevo IN ('REVISION_CON_DIFERENCIAS','EN_PREPARACION') THEN 1 ELSE 0 END) Revisado,
+                       MAX(CASE WHEN EstadoNuevo IN ('RECEPCION_CONFORME','RECEPCION_PARCIAL','RECEPCION_RECHAZADA') THEN 1 ELSE 0 END) Inspeccion,
+                       MAX(CASE WHEN EstadoNuevo IN ('RECEPCION_PARCIAL','RECEPCION_RECHAZADA') THEN 1 ELSE 0 END) Diferencia
+                FROM prc.PedidosEventos WHERE IdOrdenCompra=oc.IdOrdenCompra AND Activo=1
+                    AND (EstadoAnterior IS NULL OR EstadoAnterior<>EstadoNuevo)
+             ) e
+             WHERE oc.Activo=1 AND {$where} ORDER BY oc.FechaCreacion DESC, oc.IdOrdenCompra DESC", $params
+        );
+    }
+
+    public function etapasAgente(?int $evento = null): array
+    {
+        // Una nota sin transición no reinicia el plazo ni el contador.
+        $filtro = $evento === null ? '' : ' AND ev.IdPedidoEvento = :evento';
+        return $this->db->fetchAll(
+            "SELECT oc.IdOrdenCompra,ev.IdPedidoEvento,ev.EstadoNuevo,ev.FechaEvento,
+                    CASE WHEN oc.EstadoActual='EN_RUTA' AND oc.FechaEstimadaEntrega > ev.FechaEvento
+                        THEN oc.FechaEstimadaEntrega ELSE ev.FechaEvento END AS InicioPlazo
+             FROM prc.OrdenesCompra oc
+             JOIN prc.OrdenesCompra raiz ON raiz.IdOrdenCompra=COALESCE(oc.IdOrdenCompraPadre,oc.IdOrdenCompra)
+             JOIN sis.ConfiguracionesAgente cfg ON cfg.Activo=1 AND cfg.Habilitado=1 AND raiz.FechaCreacion>=cfg.PrimeraActivacion
+             CROSS APPLY (SELECT TOP 1 IdPedidoEvento,EstadoNuevo,FechaEvento FROM prc.PedidosEventos
+                WHERE IdOrdenCompra=oc.IdOrdenCompra AND Activo=1 AND (EstadoAnterior IS NULL OR EstadoAnterior<>EstadoNuevo)
+                ORDER BY IdPedidoEvento DESC) ev
+             WHERE oc.Activo=1 AND raiz.Activo=1 AND ev.EstadoNuevo=oc.EstadoActual
+               AND oc.EstadoActual IN ('APROBADA','EN_REVISION_ORIGEN','REVISION_CON_DIFERENCIAS','EN_PREPARACION',
+                    'EMPACADO','LISTO_PARA_RETIRO','ENTREGADO_A_TRANSPORTISTA','EN_RUTA','ENTREGADO_EN_DESTINO',
+                    'EN_INSPECCION_RECEPCION','RECEPCION_CONFORME') {$filtro}",
+            $evento === null ? [] : [':evento'=>$evento]
+        );
+    }
+
+    public function correoRepartidor(string $id): ?string
+    {
+        if (!$this->usuarioEsRepartidor($id)) {
+            return null;
+        }
+        return $this->db->fetchColumn('SELECT Email FROM sis.Usuarios WHERE IdUsuario=:u AND Activo=1', [':u'=>$id]) ?: null;
+    }
+
+    public function receptorDeObra(int $idObra): ?array
+    {
+        return $this->db->fetchOne(
+            'SELECT CONVERT(varchar(36), u.IdUsuario) AS IdUsuario, u.Email
+             FROM prc.Obras o JOIN sis.Usuarios u ON u.IdUsuario = o.IdResponsableRecepcion
+             WHERE o.IdObra = :obra AND o.Activo = 1 AND u.Activo = 1',
+            [':obra' => $idObra]
+        );
+    }
+
+    public function crearEnlace(int $idOrdenCompra, ?string $idUsuario, string $tokenHash, string $expiraEn, ?string $idEmisor, string $proposito = 'GENERAL', ?array $contacto = null, ?int $entrega = null, ?int $salida = null): int
     {
         return (int) $this->db->insert('prc.PedidosEnlaces', [
             'IdOrdenCompra'   => $idOrdenCompra,
             'IdUsuario'       => $idUsuario,
             'TokenHash'       => $tokenHash,
+            'Proposito'       => $proposito,
+            'IdContacto'      => $contacto['IdContacto'] ?? null,
+            'CorreoDestino'   => $contacto['Email'] ?? null,
+            'IdEventoEntrega' => $entrega,
+            'IdEventoSalida'  => $salida,
             'ExpiraEn'        => $expiraEn,
             'IdUsuarioEmisor' => $idEmisor,
             'UsuarioCreacion' => $idEmisor ?? 'sistema',
         ]);
     }
 
-    /** Enlace vigente (no vencido ni revocado) de un usuario activo. */
-    public function enlacePorHash(string $tokenHash): ?array
+    /** Solo determina el destino público del QR. No autoriza operaciones ni exige vigencia. */
+    public function qrDespachoRecibido(string $tokenHash): bool
     {
+        return (bool) $this->db->fetchColumn(
+            "SELECT TOP 1 1 FROM prc.PedidosEnlaces e
+             JOIN prc.PedidosEventos ev ON ev.IdOrdenCompra = e.IdOrdenCompra
+             WHERE e.TokenHash = :hash AND e.Proposito = N'INICIO_DESPACHO'
+               AND ev.EstadoNuevo = N'ENTREGADO_EN_DESTINO'",
+            [':hash' => $tokenHash]
+        );
+    }
+
+    public function ultimaEntregaTransportista(int $id): ?int
+    {
+        $evento = $this->db->fetchColumn(
+            "SELECT MAX(IdPedidoEvento) FROM prc.PedidosEventos WHERE IdOrdenCompra = :id
+             AND EstadoNuevo = N'ENTREGADO_A_TRANSPORTISTA' AND EstadoAnterior <> EstadoNuevo", [':id' => $id]
+        );
+        return $evento ? (int) $evento : null;
+    }
+
+    /** Las credenciales sin cuenta se limitan al contacto o la entrega que las originó. */
+    public function enlacePorHash(string $tokenHash, string $proposito = 'GENERAL', bool $bloquear = false): ?array
+    {
+        $hint = $bloquear ? ' WITH (UPDLOCK, ROWLOCK)' : '';
         return $this->db->fetchOne(
-            'SELECT e.IdPedidoEnlace, e.IdOrdenCompra, CONVERT(varchar(36), e.IdUsuario) AS IdUsuario, e.ExpiraEn
-             FROM prc.PedidosEnlaces e
-             JOIN sis.Usuarios u ON u.IdUsuario = e.IdUsuario AND u.Activo = 1
-             WHERE e.TokenHash = :h AND e.Activo = 1 AND e.RevocadoEn IS NULL AND e.ExpiraEn > SYSDATETIMEOFFSET()',
-            [':h' => $tokenHash]
+            'SELECT e.IdPedidoEnlace, e.IdOrdenCompra, CONVERT(varchar(36), e.IdUsuario) AS IdUsuario, e.ExpiraEn,
+                    e.IdContacto, e.CorreoDestino, e.IdEventoEntrega, e.IdEventoSalida
+             FROM prc.PedidosEnlaces e' . $hint . '
+             LEFT JOIN sis.Usuarios u ON u.IdUsuario = e.IdUsuario AND u.Activo = 1
+             WHERE e.TokenHash = :h AND e.Proposito = :proposito
+               AND (e.IdUsuario IS NULL OR u.IdUsuario IS NOT NULL)
+               AND e.Activo = 1 AND e.RevocadoEn IS NULL AND e.ExpiraEn > SYSDATETIMEOFFSET()',
+            [':h' => $tokenHash, ':proposito' => $proposito]
         );
     }
 

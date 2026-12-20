@@ -256,6 +256,7 @@ class Database
         // Mapa explícito de PKs por tabla
         $pkMap = [
             'sis.Usuarios'          => 'IdUsuario',
+            'sis.ConfiguracionesAgente' => 'IdConfiguracionAgente',
             'sis.UsuariosPerfiles'  => 'IdUsuarioPerfil',
             'sis.Roles'             => 'IdRol',
             'sis.UsuariosRoles'     => 'IdUsuarioRol',
@@ -277,10 +278,13 @@ class Database
             'prc.PedidosTransiciones'       => 'IdPedidoTransicion',
             'prc.PedidosAlertas'            => 'IdPedidoAlerta',
             'prc.PedidosEnlaces'            => 'IdPedidoEnlace',
+            'prc.ChatsAgente'               => 'IdChatAgente',
+            'prc.TurnosAgente'              => 'IdTurnoAgente',
             'prc.OrquestadorEnlaces'        => 'IdOrquestadorEnlace',
             'prc.ObrasVentanas'             => 'IdObraVentana',
             'prc.ConsultasSeguimiento'     => 'IdConsulta',
             'prc.IngresosCorreo'           => 'IdIngresoCorreo',
+            'prc.AdjuntosCorreo'           => 'IdAdjuntoCorreo',
         ];
 
         return $pkMap[$table] ?? 'id';

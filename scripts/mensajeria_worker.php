@@ -31,6 +31,7 @@ require_once BASE_PATH . '/app/Core/Autoloader.php';
 use App\Core\Logger;
 use App\Services\MensajeriaService;
 use App\Services\PedidosService;
+use App\Services\RecordatoriosService;
 
 $_SESSION = []; // Audit::log lee la sesión; en CLI no hay usuario autenticado
 
@@ -112,6 +113,17 @@ do {
             $n = $svc->sincronizarCorreo();
             if ($n > 0) {
                 salida("Correo: {$n} mensaje(s) recibido(s)");
+            }
+            // No insistir si no se pudo revisar el buzón de respuestas.
+            try {
+                $recordatorios = (new RecordatoriosService($pedidos))->programar();
+                if ($recordatorios) {
+                    salida("Recordatorios en cola: {$recordatorios}");
+                }
+                $svc->procesarCola(soloRecordatorios: true);
+            } catch (\Throwable $e) {
+                Logger::exception($e, ['origen' => 'worker.recordatorios']);
+                salida('Error al procesar recordatorios.');
             }
         } catch (\Throwable $e) {
             Logger::exception($e, ['origen' => 'worker.imap']);

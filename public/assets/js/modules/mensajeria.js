@@ -399,10 +399,14 @@ const SGR_Mensajeria = {
                 estado = `<span class="badge ${cls}">${txt}</span>`;
                 if (m.estado === 'FALLIDO' && m.error) estado += `<small class="msj-error">${this.esc(m.error)}</small>`;
             }
+            const adjuntos = (m.adjuntos || []).map(a =>
+                `<a class="msj-adjunto" href="/correo-ai/adjunto?id=${+a.id}" target="_blank" rel="noopener">📎 ${this.esc(a.nombre)}</a>`
+            ).join(' ');
             return `
             <div class="msj-msg ${saliente ? 'saliente' : 'entrante'}">
                 <div class="msj-msg-meta">${this.esc(quien)} · ${this.esc(fecha)} ${estado}</div>
                 <div class="msj-msg-cuerpo">${this.esc(m.cuerpo)}</div>
+                ${adjuntos ? `<div class="msj-msg-adjuntos">${adjuntos}</div>` : ''}
             </div>`;
         }).join('') || '<div class="msj-vacio">Sin mensajes.</div>';
 

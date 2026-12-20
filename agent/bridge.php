@@ -53,12 +53,48 @@ function aplicar($m,$key) {
             'ventanaDesde'=>$a['desde']??null,'ventanaHasta'=>$a['hasta']??null,'items'=>$a['items']??[]],'CORREO');
         $id=$created['id'];
         $svc->transicionar($ctx,$id,['estadoNuevo'=>'PENDIENTE_APROBACION'],'CORREO');
+        // El correo verificado del emisor ya es la autorización: aprobación
+        // automática del sistema (rol SISTEMA), sin paso de aprobador humano.
+        $svc->transicionar($svc->contextoSistema(),$id,
+            ['estadoNuevo'=>'APROBADA','observaciones'=>'Aprobación automática por ingreso por correo'],'CORREO');
         $nota[]='OC importada';
     } else {
-        exigir($p && $p['Activo'] && $ctx['idContacto'] && (int)$p['IdProveedor']===$ctx['idContacto']
-            && in_array('BODEGA_ORIGEN',$ctx['actores'],true),'Proveedor u orden sin correspondencia');
+        $esProveedor=$p && $p['Activo'] && $ctx['idContacto'] && (int)$p['IdProveedor']===$ctx['idContacto']
+            && in_array('BODEGA_ORIGEN',$ctx['actores'],true);
+        if(!$esProveedor && $p && $p['Activo'] && $svc->puedeActuarComo($ctx,'RECEPCIONISTA',$p)) {
+            // Recepcionista: confirma la recepción del despacho por correo (acuse con copia al buzón)
+            $id=(int)$p['IdOrdenCompra'];
+            exigir(isset($a['estado']) && in_array($a['estado'],['ENTREGADO_EN_DESTINO','REVISION_CON_DIFERENCIAS'],true),
+                'Recepción por correo solo puede informar: ENTREGADO_EN_DESTINO o REVISION_CON_DIFERENCIAS');
+            $data=['estadoNuevo'=>$a['estado'],'observaciones'=>$a['observaciones']??'Recepción informada por correo'];
+            if(isset($a['cantidades'])) $data['items']=$a['cantidades'];
+            $svc->transicionar($ctx,$id,$data,'CORREO');
+            $nota[]=$a['estado'];
+        } else {
+        exigir($esProveedor,'Proveedor u orden sin correspondencia');
         $id=(int)$p['IdOrdenCompra'];
         exigir(!in_array($p['EstadoActual'],['BORRADOR','PENDIENTE_APROBACION','RECHAZADA','DEVUELTA_EMISOR','INGRESADO_A_BODEGA'],true),'Revisar aprobación o cierre');
+
+        // Orden de retiro recibida: se crea a nombre del emisor de la OC (canal CORREO)
+        // y desde ahí las novedades del hilo se aplican al retiro, no a la OC padre.
+        if(isset($a['retiro'])) {
+            $retiro=$db->fetchOne("SELECT * FROM prc.OrdenesCompra WHERE NumeroOC=:n AND Activo=1",[':n'=>$a['retiro']]);
+            if(!$retiro) {
+                exigir(in_array('RETIRO',array_column($m['docs'],'type')),'Retiro sin documento adjunto');
+                $ritems=[];
+                foreach(($a['items']??[]) as $it) $ritems[]=['sku'=>$it['sku'],'cantidad'=>$it['cantidad']];
+                if(!$ritems) foreach(($a['cantidades']??[]) as $it) $ritems[]=['sku'=>$it['sku'],'cantidad'=>$it['cantidadDespachada']];
+                $cre=$svc->crearRetiro($svc->contexto((string)$p['IdEmisor']),$id,['items'=>$ritems,
+                    'ventanaDesde'=>$a['desde']??null,'ventanaHasta'=>$a['hasta']??null,
+                    'responsableRecepcion'=>$a['responsable']??null,
+                    'observaciones'=>'Orden de retiro '.$a['retiro'].' recibida por correo'],'CORREO');
+                $retiro=$db->fetchOne("SELECT * FROM prc.OrdenesCompra WHERE IdOrdenCompra=:i",[':i'=>$cre['id']]);
+                $nota[]='Retiro '.$cre['numeroOC'].' creado';
+            }
+            $p=$retiro;
+            $id=(int)$retiro['IdOrdenCompra'];
+            exigir(!in_array($p['EstadoActual'],['RECHAZADA','INGRESADO_A_BODEGA','CERRADA'],true),'Retiro cerrado');
+        }
         if(isset($a['obra'])) exigir($db->fetchColumn('SELECT COUNT(*) FROM prc.Obras WHERE IdObra=:id AND Nombre=:n',[':id'=>$p['IdObra'],':n'=>$a['obra']]),'La obra no coincide');
         if(isset($a['eta'])) {
             $prev=$p['FechaEstimadaEntrega'] ?: $p['VentanaDesde'];
@@ -68,13 +104,22 @@ function aplicar($m,$key) {
         if(isset($a['estado'])) {
             $data=['estadoNuevo'=>$a['estado'],'observaciones'=>'Confirmado por correo'];
             if(isset($a['cantidades'])) $data['items']=$a['cantidades'];
-            if(isset($a['repartidor'])) $data['idRepartidor']=usuario($a['repartidor'])['idUsuario'];
+            if(isset($a['transportista'])) $data['transportista']=$a['transportista'];
+            if(isset($a['repartidor'])) {
+                $ctxRep=usuario($a['repartidor']);
+                $data['idRepartidor']=$ctxRep['idUsuario'];
+                if(!isset($data['transportista'])) {
+                    $perf=$db->fetchOne('SELECT Nombres,Apellidos FROM sis.UsuariosPerfiles WHERE IdUsuario=:u',[':u'=>$ctxRep['idUsuario']]);
+                    $data['transportista']=trim(($perf['Nombres']??'').' '.($perf['Apellidos']??'')) ?: $a['repartidor'];
+                }
+            }
             if(isset($a['guia'])) $data['evidencia']=['numeroGuia'=>$a['guia']];
             if($a['estado']==='ENTREGADO_A_TRANSPORTISTA') exigir(in_array('GUIA',array_column($m['docs'],'type')),'Falta guía PDF');
             $svc->transicionar($ctx,$id,$data,'CORREO');
             $nota[]=$a['estado'];
         }
         exigir(!isset($a['cantidades']) || in_array($a['estado']??'',['EN_PREPARACION','REVISION_CON_DIFERENCIAS'],true),'Cantidades sin transición de stock');
+        }
     }
     foreach($m['docs'] as $d) {
         $old=$db->fetchOne('SELECT Huella,Folio FROM prc.DocumentosCorreo WHERE IdOrdenCompra=:i AND Tipo=:t AND (Folio=:f OR Huella=:h)',
@@ -97,15 +142,74 @@ function aplicar($m,$key) {
     return [$id,implode(' · ',$nota) ?: 'Documento duplicado'];
 }
 
+// Guarda los binarios de los adjuntos que el agente incluyó en `content` (base64).
+// El JSON del correo guardado en Datos NO lleva el binario: solo hash, nombre y texto.
+function guardarAdjuntos($m,$key,$id) {
+    global $db;
+    foreach(($m['attachments']??[]) as $att){
+        $bin=isset($att['content'])?base64_decode((string)$att['content'],true):false;
+        if($bin===false||$bin==='') continue;
+        $db->query("INSERT prc.AdjuntosCorreo(IdCorreoAI,IdOrdenCompra,NombreArchivo,ContentType,TamanoBytes,Hash,Contenido,UsuarioCreacion)
+            VALUES(:c,:o,:n,'application/pdf',:s,:h,CONVERT(VARBINARY(MAX),:b,2),'correo-ai')",
+            [':c'=>$key,':o'=>$id,':n'=>mb_substr($att['name']??'adjunto.pdf',0,200),':s'=>strlen($bin),
+             ':h'=>$att['hash']??hash('sha256',$bin),':b'=>bin2hex($bin)]);
+    }
+}
+
+// Acuse de recibo al remitente, en el mismo hilo. Mejor esfuerzo: un fallo de
+// SMTP nunca revierte lo aplicado — solo queda en el registro del worker.
+function acuse($m,$status,$id,$reason) {
+    global $db;
+    if(in_array($status,['DUPLICADO','OMITIDO'],true) || !empty($m['ack'])) return;
+    $to=strtolower(trim((string)($m['sender']??'')));
+    if(!$to || !filter_var($to,FILTER_VALIDATE_EMAIL)) return;
+    $propio=strtolower(trim((string)getenv('MAIL_USER')));
+    $buzon=strtolower(trim((string)(getenv('GMAIL_MAILBOX') ?: getenv('GRAPH_MAILBOX'))));
+    if(($propio!=='' && $to===$propio) || ($buzon!=='' && $to===$buzon)) return;
+    $cfg=require BASE_PATH.'/config/mensajeria.php';
+    if(empty($cfg['email']['habilitado'])) return;
+    $c=$cfg['email'];
+    $doc=$id ? (string)($db->fetchColumn('SELECT NumeroOC FROM prc.OrdenesCompra WHERE IdOrdenCompra=:i',[':i'=>$id])?:'') : '';
+    if($status==='APLICADO') {
+        $texto="Su correo fue procesado por ObraSync.\n\n"
+            .($doc!=='' ? "Orden: {$doc}\n" : '')
+            ."Resultado: {$reason}\n\n"
+            ."Para mantener la trazabilidad logística:\n"
+            ."- Responda siempre en este mismo hilo (así la novedad queda asociada a la orden).\n"
+            ."- Adjunte los documentos en PDF legible (orden, retiro, guía de despacho).\n"
+            ."- Indique el folio del documento de forma visible.";
+    } else {
+        $texto="Su correo no pudo aplicarse en ObraSync y quedó para revisión manual.\n\n"
+            ."Motivo: {$reason}\n\n"
+            ."Para que ingrese correctamente:\n"
+            ."- Responda en el hilo original de la orden de compra.\n"
+            ."- Adjunte el documento en PDF legible y con su folio visible.\n"
+            ."- Si informa cantidades, hágalo por SKU.\n"
+            ."- Si el correo no le corresponde, no requiere acción.";
+    }
+    try {
+        $smtp=new App\Services\SmtpClient($c['smtp_host'],$c['smtp_port'],$c['usuario'],$c['password'],$c['remitente_nombre']);
+        $inReply=trim((string)($m['messageId']??''));
+        $asunto='RE: '.(trim((string)($m['subject']??'')) ?: 'Su correo a ObraSync');
+        $smtp->enviar($to,$asunto,$texto,$inReply!==''?$inReply:null,$inReply!==''?$inReply:null,null,['X-ObraSync-Ack'=>'1']);
+        fwrite(STDERR,"[SGR] [INFO] Acuse enviado a {$to} ({$status})\n");
+    } catch (Throwable $e) {
+        fwrite(STDERR,'[SGR] [ERROR] Acuse no enviado: '.$e->getMessage()."\n");
+    }
+}
+
 function importar($m) {
     global $db;
-    return $db->transaction(function() use ($m,$db) {
+    $res=$db->transaction(function() use ($m,$db) {
         $exists=$db->fetchOne('SELECT IdCorreoAI,Estado FROM prc.CorreosAI WITH(UPDLOCK,HOLDLOCK) WHERE Mensaje=:m',[':m'=>$m['id']]);
         if($exists && $exists['Estado']!=='REINTENTAR') return ['status'=>'DUPLICADO'];
+        $mJson=$m;
+        foreach($mJson['attachments']??[] as &$aa) unset($aa['content']);   // el binario va a AdjuntosCorreo, no a Datos
+        unset($aa);
         $key=$exists['IdCorreoAI']??$db->fetchColumn("INSERT prc.CorreosAI(Mensaje,Hilo,Remitente,Asunto,Estado,Datos)
             OUTPUT inserted.IdCorreoAI VALUES(:m,:h,:r,:a,'REVISION',:d)",[
             ':m'=>$m['id'],':h'=>$m['thread'],':r'=>mb_substr($m['sender'],0,300),':a'=>mb_substr($m['subject'],0,190),
-            ':d'=>json_encode($m,JSON_THROW_ON_ERROR)]);
+            ':d'=>json_encode($mJson,JSON_THROW_ON_ERROR)]);
         try {
             [$id,$reason]=$db->transaction(fn()=>aplicar($m,$key));
             $state='APLICADO';
@@ -116,8 +220,11 @@ function importar($m) {
         }
         $db->query('UPDATE prc.CorreosAI SET Estado=:s,Motivo=:r,IdOrdenCompra=:i,FechaActualizacion=SYSDATETIMEOFFSET() WHERE IdCorreoAI=:k',
             [':s'=>$state,':r'=>mb_substr($reason,0,240),':i'=>$id,':k'=>$key]);
+        guardarAdjuntos($m,$key,$id);
         return ['status'=>$state,'order'=>$id,'reason'=>$reason];
     });
+    acuse($m,$res['status']??'',$res['order']??null,$res['reason']??'');
+    return $res;
 }
 try {
     $result=match($in['action']) {

@@ -7,6 +7,7 @@ Dar trazabilidad en tiempo real a cada orden de compra (OC), desde su emisión h
 
 ## Requirements
 
+
 ### Requirement: Orden de compra con estándar mínimo
 El sistema DEBE permitir a un Comprador emitir una orden de compra (OC) que incluya obra de destino, proveedor, **ventana de entrega** (desde/hasta), **responsable de la recepción**, **plazo de pago** en días y al menos una línea (SKU, descripción, cantidad > 0), y DEBE rechazar con detalle por campo (422) la que no cumpla ese estándar. La OC nace en estado `BORRADOR`.
 
@@ -19,6 +20,7 @@ El sistema DEBE permitir a un Comprador emitir una orden de compra (OC) que incl
 - **DADO** un Comprador con los datos completos
 - **CUANDO** emite la OC
 - **ENTONCES** queda en `BORRADOR` con número único (generado si no se indica) y un primer evento en su línea de tiempo
+
 
 ### Requirement: Máquina de estados por rol
 El sistema DEBE gobernar el ciclo `BORRADOR → PENDIENTE_APROBACION → APROBADA → … → EN_RUTA → ENTREGADO_EN_DESTINO → EN_INSPECCION_RECEPCION → RECEPCION_* → INGRESADO_A_BODEGA` (con las ramas de rechazo, devolución, reprogramación, incidencia y disputa) mediante una tabla de transiciones permitidas por rol, y DEBE responder 409 si la transición no existe desde el estado actual y 403 si existe pero el rol del usuario no puede ejecutarla sobre ese pedido.
@@ -38,6 +40,7 @@ El sistema DEBE gobernar el ciclo `BORRADOR → PENDIENTE_APROBACION → APROBAD
 - **CUANDO** se intenta cualquier cambio de estado
 - **ENTONCES** el sistema responde 409
 
+
 ### Requirement: Registro de eventos inmutable
 El sistema DEBE insertar un evento por cada cambio de estado con estado anterior y nuevo, rol y usuario actor, canal de origen, fecha, observaciones, evidencia y una foto de las cantidades, y NO DEBE permitir modificar ni eliminar eventos, ni siquiera por SQL directo.
 
@@ -50,6 +53,7 @@ El sistema DEBE insertar un evento por cada cambio de estado con estado anterior
 - **DADO** una OC con varios cambios
 - **CUANDO** un usuario con visibilidad abre el detalle
 - **ENTONCES** ve todos los eventos en orden cronológico con actor, rol, canal y evidencia
+
 
 ### Requirement: ETA obligatoria y reprogramación
 El sistema DEBE exigir una hora estimada de llegada (ISO-8601, en el futuro) al pasar a `EN_RUTA` y al reprogramar, DEBE exigir motivo en las observaciones para reprogramar y para una ETA que quede fuera de la ventana comprometida, y DEBE rechazar con 422 sin cambiar el estado cuando falte.
@@ -64,6 +68,7 @@ El sistema DEBE exigir una hora estimada de llegada (ISO-8601, en el futuro) al 
 - **CUANDO** el Repartidor informa una ETA a las 17:00 sin explicar el motivo
 - **ENTONCES** el sistema responde 422 pidiendo el motivo; con motivo, lo acepta y el pedido queda "en riesgo"
 
+
 ### Requirement: Control de cantidades por línea
 El sistema DEBE validar las cantidades por SKU en la revisión de origen (despachada vs solicitada) y en la inspección de recepción (recibida vs solicitada), DEBE marcar la línea como `FALTANTE` o `DANADO` según corresponda, y DEBE exigir que el estado destino sea coherente con las cantidades (conforme solo sin diferencias; parcial solo con diferencias).
 
@@ -76,6 +81,7 @@ El sistema DEBE validar las cantidades por SKU en la revisión de origen (despac
 - **DADO** una línea con 10 solicitadas
 - **CUANDO** se informa una cantidad mayor
 - **ENTONCES** el sistema responde 422
+
 
 ### Requirement: Evidencia de recepción
 El sistema DEBE admitir y guardar como evidencia número de guía, enlace a foto (solo http/https) y firma, y DEBE exigir guía o foto para `RECEPCION_PARCIAL` y `RECEPCION_RECHAZADA`.
@@ -90,6 +96,7 @@ El sistema DEBE admitir y guardar como evidencia número de guía, enlace a foto
 - **CUANDO** se envía
 - **ENTONCES** el sistema responde 422 y no la guarda
 
+
 ### Requirement: Ingreso a bodega y disputa o reposición
 El sistema DEBE permitir `INGRESADO_A_BODEGA` solo desde `RECEPCION_CONFORME` (Recepcionista), desde `RECEPCION_PARCIAL` por aprobación manual del emisor, o al cerrar una disputa (emisor), registrando la fecha de ingreso, y DEBE permitir abrir `EN_DISPUTA_O_REPOSICION` desde una recepción parcial o rechazada, con motivo obligatorio.
 
@@ -98,6 +105,7 @@ El sistema DEBE permitir `INGRESADO_A_BODEGA` solo desde `RECEPCION_CONFORME` (R
 - **CUANDO** su emisor la ingresa a bodega con un motivo
 - **ENTONCES** pasa a `INGRESADO_A_BODEGA` con fecha de ingreso
 
+
 ### Requirement: Segregación de funciones
 El sistema DEBE impedir que quien emitió una OC la apruebe, la rechace o la devuelva, incluso con rol administrador.
 
@@ -105,6 +113,7 @@ El sistema DEBE impedir que quien emitió una OC la apruebe, la rechace o la dev
 - **DADO** una OC emitida por un usuario
 - **CUANDO** ese mismo usuario intenta aprobarla
 - **ENTONCES** el sistema responde 403 indicando segregación de funciones
+
 
 ### Requirement: Visibilidad por fila
 El sistema DEBE verificar en el backend que el Proveedor solo vea y opere las OC dirigidas a su contacto, que el Repartidor solo vea las que tiene asignadas y que el personal interno vea todas, y DEBE tomar siempre el actor y su rol desde la sesión, nunca del cuerpo de la petición.
@@ -118,6 +127,7 @@ El sistema DEBE verificar en el backend que el Proveedor solo vea y opere las OC
 - **DADO** un Repartidor con una OC asignada
 - **CUANDO** lista los pedidos
 - **ENTONCES** solo ve las que tiene asignadas
+
 
 ### Requirement: Riesgo y alertas anticipadas
 El sistema DEBE calcular sin IA un semáforo por pedido (`OK`, `EN_RIESGO`, `ATRASADO`) a partir de la ventana, la ETA, el estado y la inactividad (ETA fuera de ventana, sin despacho cerca de la ventana, ventana vencida, ETA vencida, inactividad por estado, disputa de más de 7 días), DEBE abrir una alerta por pedido y tipo mediante un proceso en segundo plano sin duplicarla, avisar al proveedor por su chat web y cerrarla cuando deje de aplicar.
@@ -137,6 +147,7 @@ El sistema DEBE calcular sin IA un semáforo por pedido (`OK`, `EN_RIESGO`, `ATR
 - **CUANDO** la condición deja de cumplirse
 - **ENTONCES** la alerta pasa a `RESUELTA`
 
+
 ### Requirement: Pendientes de mi acción y aviso al proveedor
 El sistema DEBE indicar para cada pedido a qué rol le corresponde actuar, DEBE permitir filtrar los pedidos pendientes del usuario, y DEBE avisar al proveedor por su chat web cuando su OC es aprobada o rechazada, tiene recepción con diferencias, entra en disputa o se ingresa a bodega, sin que una falla del aviso impida el cambio de estado.
 
@@ -153,6 +164,7 @@ El sistema DEBE indicar para cada pedido a qué rol le corresponde actuar, DEBE 
 #### Nota: sentido de la aprobación
 En este sistema la "aprobación" es una **validación de que la orden quedó bien ingresada**; no es una autorización de compra. Los nombres de estado y rol se mantienen por compatibilidad.
 
+
 ### Requirement: Indicadores por proveedor y por obra
 El sistema DEBE calcular desde el registro de eventos, respetando la visibilidad del usuario, el porcentaje de entregas dentro de la ventana, el porcentaje de recepciones con diferencias, las reprogramaciones, las incidencias y los días medios de resolución de disputas, por proveedor y por obra.
 
@@ -160,6 +172,7 @@ El sistema DEBE calcular desde el registro de eventos, respetando la visibilidad
 - **DADO** una OC entregada antes del fin de su ventana
 - **CUANDO** se consultan los indicadores
 - **ENTONCES** cuenta como entrega a tiempo para su proveedor y su obra
+
 
 ### Requirement: Asistente de IA que propone
 El sistema DEBE permitir interpretar un mensaje en texto libre y devolver una **propuesta** de cambio de estado (orden, estado, ETA, cantidades, guía, observaciones), eligiendo solo entre los pedidos y transiciones que el usuario puede ejecutar, DEBE validar la propuesta con las mismas reglas que una transición real, DEBE deducir el destino coherente a partir de las cantidades y NUNCA DEBE ejecutar un cambio por sí mismo: lo confirma la persona, y el evento queda con canal `AGENTE_IA` y como actor esa persona.
@@ -179,6 +192,7 @@ El sistema DEBE permitir interpretar un mensaje en texto libre y devolver una **
 - **CUANDO** se pide interpretar un mensaje
 - **ENTONCES** el sistema responde 409 y el resto del módulo funciona igual
 
+
 ### Requirement: Control de acceso y auditoría
 El sistema DEBE proteger todas las rutas de `/api/pedidos` con el pipeline `Auth → Module → RBAC` y registrar con `Audit::log` la creación y edición de OC y obras, cada transición, cada alerta y cada propuesta del asistente.
 
@@ -186,6 +200,7 @@ El sistema DEBE proteger todas las rutas de `/api/pedidos` con el pipeline `Auth
 - **DADO** un usuario sin permiso POST sobre `/pedidos`
 - **CUANDO** intenta crear una OC o registrar un cambio
 - **ENTONCES** el sistema responde 403
+
 
 
 ### Requirement: Enlace de acción temporal
@@ -201,6 +216,7 @@ El sistema DEBE permitir generar un enlace sin contraseña para UNA persona y UN
 - **CUANDO** se intenta generar un enlace para un Aprobador, para un proveedor ajeno o para otro usuario sin ser Comprador
 - **ENTONCES** el sistema responde 422 o 403 y no genera nada
 
+
 ### Requirement: Página del enlace según el estado
 El sistema DEBE servir sin sesión una página móvil que muestre el pedido y adapte la interacción: **CHECK** (botón de check) cuando todos los pasos disponibles no necesitan datos, **CHAT** (texto y voz) cuando algún paso necesita ETA, cantidades, motivo o evidencia, **CONSULTA** cuando a la persona no le toca actuar y **FINAL** cuando el pedido está cerrado.
 
@@ -213,6 +229,7 @@ El sistema DEBE servir sin sesión una página móvil que muestre el pedido y ad
 - **DADO** una OC entregada al transportista y el enlace del repartidor
 - **CUANDO** abre la página
 - **ENTONCES** ve el chat y se le pide la hora de llegada
+
 
 ### Requirement: Chat de texto y de voz que propone
 El sistema DEBE permitir consultar el estado con una respuesta armada solo con datos del sistema, y DEBE interpretar mensajes escritos o dictados como una PROPUESTA validada que la persona confirma con un botón o diciendo "confirmo"; NUNCA DEBE ejecutar sin confirmación. El diálogo DEBE admitir varios turnos para completar datos faltantes.
@@ -227,6 +244,7 @@ El sistema DEBE permitir consultar el estado con una respuesta armada solo con d
 - **CUANDO** la persona pregunta cómo va el pedido
 - **ENTONCES** recibe estado, ventana, ETA, alertas y a quién le toca, sin que el modelo invente datos
 
+
 ### Requirement: Mismas reglas y registro que la aplicación
 El sistema DEBE ejecutar los pasos del enlace con el contexto real del usuario del enlace (roles y visibilidad), aplicar las mismas validaciones y registrar el evento inmutable con canal `ENLACE` (check), `AGENTE_IA` (propuesta confirmada por texto) o `VOZ` (por voz), a nombre de esa persona, con auditoría. El botón de check NO DEBE aceptar pasos que necesiten datos.
 
@@ -240,6 +258,7 @@ El sistema DEBE ejecutar los pasos del enlace con el contexto real del usuario d
 - **CUANDO** se genera un enlace para un Aprobador
 - **ENTONCES** el sistema lo rechaza: aprobar exige iniciar sesión
 
+
 ### Requirement: Enlace inválido, vencido o abusado
 El sistema DEBE responder igual ante un token inexistente, vencido o revocado (sin revelar cuál), DEBE limitar los mensajes de chat por minuto y enlace, y DEBE servir la página con cabeceras que eviten caché, filtración por Referer e indexación.
 
@@ -252,6 +271,7 @@ El sistema DEBE responder igual ante un token inexistente, vencido o revocado (s
 - **DADO** un enlace
 - **CUANDO** se envían más mensajes de chat que el límite por minuto
 - **ENTONCES** el sistema responde 429
+
 
 ### Requirement: Voz con modelo de audio
 El sistema DEBE permitir, si hay un modelo de audio configurado (`LLM_VOZ_MODEL` con OpenRouter), que la página del enlace transcriba lo que dice la persona y lea las respuestas en voz alta, manteniendo el modelo de texto como único que entiende y propone. DEBE verificar que cada audio generado diga (casi) lo mismo que el texto pedido —comparándolo con la transcripción del propio modelo— y, si no, reintentar una vez y recurrir a la voz del navegador. Sin modelo de audio configurado, o ante una falla, DEBE usar la voz del navegador.
@@ -270,6 +290,7 @@ El sistema DEBE permitir, si hay un modelo de audio configurado (`LLM_VOZ_MODEL`
 - **DADO** la persona habla por el micrófono
 - **CUANDO** deja de hablar
 - **ENTONCES** el audio se transcribe y entra al chat como un mensaje más, sujeto a la misma propuesta y confirmación
+
 
 ### Requirement: Alta de proveedores por voz
 El sistema DEBE permitir al Comprador y al administrador registrar un proveedor conversando por voz o texto con un agente que extrae empresa, contacto, correo y si se pide acceso al portal (normalizando correos dictados), acepta completar datos en varios turnos y muestra una propuesta editable que SOLO se registra al confirmar. El servidor DEBE validar cada campo (nombre, correo válido y no repetido) y el modelo NO DEBE poder producir efectos fuera de esos campos. La cuenta de acceso (rol Proveedor, clave temporal con cambio obligatorio) DEBE crearse solo si quien confirma es administrador y hay correo; la clave DEBE mostrarse una sola vez en pantalla, sin leerse en voz alta ni registrarse en auditoría.
@@ -294,6 +315,7 @@ El sistema DEBE permitir al Comprador y al administrador registrar un proveedor 
 - **CUANDO** intenta usar el agente de alta
 - **ENTONCES** el sistema responde 403
 
+
 ### Requirement: Alertas por falta de respuesta del seguimiento
 El sistema DEBE abrir, mediante el proceso en segundo plano (cada 60 s), una alerta `SIN_SEGUIMIENTO` cuando un pedido en ruta o entregado al transportista no registra ninguna novedad en el umbral configurado (3 h por defecto), y una alerta `SIN_ETA` cuando un pedido en ruta no tiene hora estimada de llegada y la ventana de entrega comienza en el umbral configurado (4 h por defecto) o ya comenzó. Las alertas DEBEN avisarse al proveedor y resolverse solas cuando deje de cumplirse la condición.
 
@@ -301,6 +323,7 @@ El sistema DEBE abrir, mediante el proceso en segundo plano (cada 60 s), una ale
 - **DADO** un pedido en ruta sin novedades hace 5 h y sin ETA, cuya ventana comienza en 2 h
 - **CUANDO** el proceso en segundo plano evalúa las alertas
 - **ENTONCES** se abren `SIN_SEGUIMIENTO` y `SIN_ETA`, y al llegar una novedad pasan a resueltas
+
 
 ### Requirement: El proveedor informa la ruta y el cliente confirma la llegada
 El sistema DEBE permitir que el proveedor (bodega de origen) informe la salida en ruta, reprogramaciones, incidencias y la entrega en destino, y que la obra (rol Recepcionista) confirme que el pedido llegó; el repartidor conserva sus transiciones. (Migración `022_ruta_por_proveedor.sql`.)
@@ -313,6 +336,7 @@ El sistema DEBE permitir que el proveedor (bodega de origen) informe la salida e
 - **WHEN** el pedido está `EN_RUTA` y el Recepcionista confirma que llegó
 - **THEN** el pedido pasa a `ENTREGADO_EN_DESTINO` y sigue la inspección de la recepción
 
+
 ### Requirement: El transportista se informa por nombre
 Al entregar la carga al transportista el sistema DEBE pedir solo el nombre de quien retira (texto libre, mínimo 2 caracteres), sin exigir un usuario con rol Repartidor. El nombre se guarda en `Transportista` (migración `023_transportista_texto.sql`).
 
@@ -323,3 +347,109 @@ Al entregar la carga al transportista el sistema DEBE pedir solo el nombre de qu
 #### Scenario: Entrega sin nombre
 - **WHEN** el proveedor intenta entregar la carga sin indicar quién retira
 - **THEN** el sistema responde 422 pidiendo el nombre
+
+### Requirement: Acceso al documento del retiro
+El sistema DEBE ofrecer en la tabla de retiros del detalle de una OC una acción que abra el documento imprimible del retiro (`/ordenes-compra/documento?id=<id del retiro>`) en pestaña nueva.
+
+#### Scenario: Abrir el documento de un retiro
+- **DADO** una OC con retiros programados visible para el usuario
+- **CUANDO** en la tabla de retiros presiona "Documento" de un retiro
+- **ENTONCES** se abre en pestaña nueva el documento en formato de orden de retiro.
+
+### Requirement: Repartidor asignado al entregar al transportista
+El sistema DEBE aceptar en la transición a `ENTREGADO_A_TRANSPORTISTA` un `idRepartidor` (usuario activo con rol Repartidor) además del nombre del transportista, y DEBE persistirlo en `IdOrdenCompra.IdRepartidor` para que esa persona opere los pasos de ruta.
+
+#### Scenario: Asignación válida
+- **DADO** una entrega al transportista que informa el correo/usuario de un Repartidor del sistema
+- **CUANDO** se registra
+- **ENTONCES** `IdRepartidor` queda asignado y esa persona puede actuar como actor REPARTIDOR (por la aplicación o por su enlace).
+
+#### Scenario: Repartidor que no es usuario Repartidor
+- **DADO** un `idRepartidor` que no corresponde a un usuario activo con rol Repartidor
+- **CUANDO** se registra la transición
+- **ENTONCES** se rechaza con 422 indicando el campo.
+
+
+### Requirement: Seguimiento del transportista por Telegram con enlace de acción
+El sistema DEBE avisar por Telegram al repartidor asignado cuando el pedido pasa a `ENTREGADO_A_TRANSPORTISTA` (sale del recinto del proveedor), con su enlace de acción `/o/{token}` para informar ruta, reprogramación, incidencia y entrega; y DEBE avisar por Telegram a los recepcionistas vinculados cuando el pedido pasa a `EN_RUTA`, con su enlace para aprobar la recepción. Un fallo de envío o la falta de vínculo no DEBE frenar la transición.
+
+#### Scenario: Salida del recinto
+- **DADO** un pedido con repartidor asignado que tiene Telegram vinculado
+- **CUANDO** pasa a `ENTREGADO_A_TRANSPORTISTA`
+- **ENTONCES** el repartidor recibe un Telegram con el número de pedido, la obra y su enlace de acción.
+
+#### Scenario: Aprobación de la recepción
+- **DADO** un pedido en `EN_RUTA` y un recepcionista con Telegram vinculado
+- **CUANDO** el repartidor sale en ruta
+- **ENTONCES** el recepcionista recibe un Telegram con el enlace para confirmar la entrega en destino.
+
+#### Scenario: Sin Telegram vinculado
+- **DADO** un repartidor sin `TelegramChatId`
+- **CUANDO** el pedido sale del recinto
+- **ENTONCES** la transición se registra igualmente y solo queda un aviso en el registro de la aplicación.
+
+### Requirement: Fecha de registro en el listado
+El sistema DEBE mostrar en la tabla del listado de pedidos una columna "Registro" con la fecha y hora en que la orden se creó en el sistema (`prc.OrdenesCompra.FechaCreacion`).
+
+#### Scenario: Ver cuándo se registró cada orden
+- **DADO** un usuario con permiso GET sobre `/pedidos`
+- **CUANDO** abre el módulo
+- **ENTONCES** cada fila de la tabla muestra la fecha de registro de la orden, en formato local `DD-MM-YYYY HH:mm`.
+
+#### Scenario: Registro distinto de la ventana
+- **DADO** una orden creada días antes de su ventana de entrega
+- **CUANDO** se lista
+- **ENTONCES** la columna "Registro" muestra la fecha de creación, no la de la ventana ni la del último evento.
+
+### Requirement: Orden de compra con varias órdenes de retiro
+El sistema DEBE permitir que una orden de compra (OC) tenga una o varias órdenes de retiro, cada una con su ventana, sus cantidades por producto y su propio recorrido por la máquina de estados, y DEBE impedir programar retiros por más de la cantidad pactada de cada producto.
+
+#### Scenario: Compra entregada en partes
+- **WHEN** se valida una OC de 200 sacos de cemento y el Comprador programa un retiro de 25 sacos para un lunes y otro de 25 para dos lunes después
+- **THEN** existen dos retiros de esa OC, cada uno con su estado, y el saldo por programar es de 150 sacos
+
+#### Scenario: Retiro por sobre el saldo
+- **WHEN** se intenta programar un retiro cuya cantidad supera el saldo del producto
+- **THEN** el sistema responde 409 y no crea el retiro
+
+#### Scenario: OC sin retiros
+- **WHEN** una OC validada no tiene retiros programados
+- **THEN** opera como una compra simple por la máquina de estados clásica, sin cambios
+
+#### Scenario: Primer retiro
+- **WHEN** el Comprador programa el primer retiro de una OC `APROBADA`
+- **THEN** la OC pasa a `EN_EJECUCION`, deja de reservar el calendario de la obra y el retiro nace `APROBADA` con numeración `<OC>-R1`
+
+
+### Requirement: Estados de la orden de compra
+El sistema DEBE llevar la OC por `BORRADOR → PENDIENTE_APROBACION → APROBADA → EN_EJECUCION → CERRADA` (una OC sin retiros conserva el recorrido clásico) (con `RECHAZADA` y `DEVUELTA_EMISOR`), dejando el recorrido de bodega, ruta y recepción a cada retiro, y DEBE cerrar la OC cuando todo lo pactado fue recibido.
+
+#### Scenario: Cierre automático
+- **WHEN** el último retiro con saldo ingresa a bodega y no queda cantidad por recibir
+- **THEN** la OC pasa a `CERRADA` con evento del sistema
+
+#### Scenario: Cierre con saldo
+- **WHEN** el Comprador cierra la OC indicando el motivo y queda cantidad sin recibir
+- **THEN** la OC pasa a `CERRADA`, se registra el saldo y no se pueden crear más retiros
+
+
+### Requirement: Operación por retiro
+El sistema DEBE ejecutar los enlaces de acción, el chat, las alertas, el riesgo y los avisos al proveedor sobre el retiro, y DEBE enviar al proveedor un correo por cada retiro creado con su ventana, sus cantidades y su enlace.
+
+#### Scenario: Atraso de un retiro
+- **WHEN** un retiro supera su ventana sin entregarse
+- **THEN** la alerta corresponde a ese retiro y los demás retiros de la OC no cambian de riesgo
+
+
+### Requirement: Aprobación automática por ingreso de correo
+El sistema DEBE registrar la transición `PENDIENTE_APROBACION → APROBADA` con rol de actor `SISTEMA`, ejecutable únicamente por el contexto interno del sistema (no por un usuario ni por la API), para las órdenes ingresadas por el pipeline de correo. El evento DEBE registrar canal `CORREO`, rol `SISTEMA` e `IdAprobador` NULL.
+
+#### Scenario: OC por correo aprobada sola
+- **DADO** una OC creada por el pipeline de correo que pasó a `PENDIENTE_APROBACION`
+- **CUANDO** el mismo procesamiento continúa
+- **ENTONCES** la OC queda `APROBADA` con evento de actor `SISTEMA` y canal `CORREO`, sin intervención de un aprobador.
+
+#### Scenario: La UI no ve la auto-aprobación
+- **DADO** una OC `PENDIENTE_APROBACION` creada por la interfaz
+- **CUANDO** se listan las acciones disponibles de cualquier usuario
+- **ENTONCES** la acción "Aprobar" solo la puede ejecutar un usuario con rol aprobador distinto del emisor (BR-07); ninguna acción `SISTEMA` aparece para usuarios.
