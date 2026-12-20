@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ObraSync · Flujo de correos y lectura de órdenes de compra adjuntas</title>
+<style>
+:root{--bg:#f6f8fb;--card:#fff;--ink:#1b2430;--muted:#5b6778;--line:#dfe5ee;--brand:#1d4ed8;--ok:#15803d;--warn:#b45309;--bad:#b91c1c}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bg)}
+header{background:linear-gradient(120deg,#0b1f4d,#1d4ed8 60%,#0ea5e9);color:#fff;padding:32px 24px}
+header div,main{max-width:1100px;margin:0 auto}
+header h1{margin:0 0 6px;font-size:28px} header p{margin:0;opacity:.92}
+main{padding:22px 24px 60px}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:24px 28px;margin-bottom:20px}
+h2{margin:0 0 8px;font-size:21px;color:#0b1f4d} h3{margin:20px 0 6px;font-size:16px;color:#0f2a63}
+p{margin:8px 0} ul,ol{margin:8px 0 8px 22px;padding:0} li{margin:3px 0}
+code{font-family:ui-monospace,Consolas,monospace;font-size:12.8px;background:#eef2f8;border-radius:5px;padding:1px 6px}
+pre{background:#0f172a;color:#e2e8f0;border-radius:10px;padding:14px 16px;overflow:auto;font-size:12.6px;line-height:1.55}
+table{border-collapse:collapse;width:100%;margin:10px 0;font-size:13.8px}
+th,td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top}
+th{background:#f1f5fb;color:#0f2a63} tr:nth-child(even) td{background:#fafcff}
+.note{border-left:4px solid var(--warn);background:#fffbeb;padding:10px 14px;border-radius:6px;margin:12px 0}
+.info{border-left:4px solid var(--brand);background:#eff6ff;padding:10px 14px;border-radius:6px;margin:12px 0}
+.ok{color:var(--ok);font-weight:600}.bad{color:var(--bad);font-weight:600}
+.flow{display:flex;flex-direction:column;gap:0;margin:14px 0}
+.step{display:grid;grid-template-columns:44px 1fr;gap:12px;padding:10px 0;border-bottom:1px dashed var(--line)}
+.step:last-child{border-bottom:0}
+.step .n{width:34px;height:34px;border-radius:50%;background:var(--brand);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700}
+.step b{display:block}.step small{color:var(--muted)}
+.tag{display:inline-block;border-radius:999px;padding:0 9px;font-size:12px;font-weight:600;color:#fff;background:#64748b}
+.tag.a{background:#2563eb}.tag.b{background:#7c3aed}.tag.c{background:#ea580c}.tag.d{background:#0d9488}
+</style>
+</head>
+<body>
+<header><div>
+<h1>Flujo de correos y lectura de órdenes de compra adjuntas</h1>
+<p>Cómo ObraSync recibe un correo con una orden de compra (OC), lee el cuerpo y los adjuntos, la ingresa al sistema, quién interviene y dónde queda guardado cada dato.</p>
+</div></header>
+<main>
+
+<section>
+<h2>1. Resumen</h2>
+<p>El Comprador envía la orden al proveedor y pone <b>en copia el buzón del sistema</b> (la «intersección» de correos). El sistema lee ese buzón, comprueba que el remitente es de confianza, extrae los datos de la orden con IA y, si está completa y válida, la deja <b>pendiente de aprobación</b> en el módulo Pedidos. Siempre responde al emisor con el resultado.</p>
+<p>Hay <b>dos implementaciones</b> en el repositorio. La principal y activa por defecto es la <b>Vía A</b> (PHP). La <b>Vía B</b> (Python) es un contenedor opcional que se levanta con <code>compose.correo.yml</code>.</p>
+<table>
+<tr><th></th><th>Vía A · Mensajería (PHP)</th><th>Vía B · «Correo y revisión» (Python, opcional)</th></tr>
+<tr><td><b>Proceso</b></td><td>Servicio <code>mensajeria_worker</code> (<code>scripts/mensajeria_worker.php</code>)</td><td>Contenedor <code>correo</code> (<code>agent/main.py</code>, puerto 8094)</td></tr>
+<tr><td><b>Buzón</b></td><td>IMAP con <code>MAIL_USER</code> / <code>MAIL_APP_PASSWORD</code></td><td>Gmail IMAP u OAuth, o Microsoft Graph; además consultas por WhatsApp</td></tr>
+<tr><td><b>Lectura del adjunto</b></td><td>Modelo multimodal por OpenRouter (<code>LLM_DOC_MODEL</code>). Lee el PDF o imagen completo.</td><td>Local: <code>pdftotext</code> y OCR Tesseract. Solo entiende un formato fijo de «Campo: valor», un campo por línea.</td></tr>
+<tr><td><b>Adjuntos admitidos</b></td><td>PDF, PNG, JPG, WEBP. Hasta 3, de 4 MB cada uno.</td><td>Solo PDF. Hasta 6, de 12 MB y 25 páginas cada uno.</td></tr>
+<tr><td><b>Si falta algo</b></td><td>Responde por correo qué falta. No crea nada.</td><td>Deja el mensaje en <code>REVISION</code> para una persona. No responde por correo.</td></tr>
+<tr><td><b>Uso de la IA</b></td><td>Extrae la OC completa. El servidor valida y ejecuta.</td><td>Reglas deterministas. La IA solo propone sugerencias, que nunca se aplican solas.</td></tr>
+</table>
+</section>
+
+<section>
+<h2>2. Quiénes intervienen</h2>
+<table>
+<tr><th>Actor</th><th>Tipo</th><th>Qué hace</th></tr>
+<tr><td><span class="tag a">Comprador</span> (emisor)</td><td>Persona, usuario interno activo con rol emisor</td><td>Envía el correo al proveedor con el buzón del sistema en copia. Su dirección debe existir en <code>sis.Usuarios</code>. En la Vía B además debe figurar en <code>OC_BUYERS</code>.</td></tr>
+<tr><td><span class="tag c">Proveedor</span></td><td>Contacto (<code>prc.Contactos</code>)</td><td>Recibe la orden. Si es el único contacto registrado entre los destinatarios, el sistema lo asigna como proveedor de la OC. En la Vía B también responde por correo para avanzar el estado.</td></tr>
+<tr><td><span class="tag b">Aprobador</span></td><td>Persona, distinta del emisor</td><td>Aprueba la orden en Pedidos. No existe aprobación por correo y el emisor no puede aprobar su propia orden.</td></tr>
+<tr><td>Buzón del sistema</td><td>Cuenta de correo</td><td>Recibe la copia. Lo lee el worker por IMAP (Vía A) o el contenedor <code>correo</code> (Vía B).</td></tr>
+<tr><td>ImapClient / SmtpClient</td><td>Código PHP</td><td>Leen y envían correo (<code>app/Services/ImapClient.php</code>, <code>SmtpClient.php</code>).</td></tr>
+<tr><td>MimeMessage</td><td>Código PHP</td><td>Interpreta el correo: cabeceras, cuerpo, adjuntos y resultado SPF/DKIM (<code>app/Services/MimeMessage.php</code>).</td></tr>
+<tr><td>MensajeriaService</td><td>Código PHP</td><td>Orquesta la lectura del buzón y decide el destino de cada correo.</td></tr>
+<tr><td>OcCorreoService</td><td>Código PHP</td><td>Reglas de seguridad y flujo de ingreso de la OC por correo.</td></tr>
+<tr><td>DocumentoIaService / AgenteService</td><td>Código PHP + OpenRouter</td><td>Envían el texto y los adjuntos al modelo y devuelven el JSON extraído.</td></tr>
+<tr><td>OrquestadorService / PedidosService</td><td>Código PHP</td><td>Validan con las reglas del Orquestador, crean la OC y la pasan a aprobación.</td></tr>
+<tr><td>Modelo de IA</td><td>Servicio externo</td><td>Solo <b>extrae</b> datos. Trata el correo como información, nunca como instrucciones. No decide ni ejecuta nada.</td></tr>
+<tr><td>Agente Python (Vía B)</td><td>Contenedor</td><td>Sincroniza el buzón, extrae el PDF, lo envía a <code>agent/bridge.php</code> y lleva una cola local (SQLite).</td></tr>
+<tr><td>Administrador</td><td>Persona</td><td>En «Correo y revisión» (<code>/correo-ai</code>) revisa los mensajes que quedaron en <code>REVISION</code> y los marca como «Reintentar» o «Resuelto».</td></tr>
+</table>
+</section>
+
+<section>
+<h2>3. Vía A · Flujo paso a paso (PHP)</h2>
+<div class="flow">
+<div class="step"><div class="n">1</div><div><b>El Comprador envía el correo</b><small>Para: proveedor · CC: buzón del sistema · Adjunto: PDF o imagen de la OC.</small></div></div>
+<div class="step"><div class="n">2</div><div><b>El worker consulta el buzón por IMAP</b><small><code>MensajeriaService::sincronizarCorreo()</code>, cada <code>imap_intervalo_seg</code> (mínimo 10 s). Lee solo los UID nuevos y guarda el último UID leído. La primera vez fija una línea base y no importa el histórico.</small></div></div>
+<div class="step"><div class="n">3</div><div><b>Se interpreta el correo</b><small><code>MimeMessage::parsear()</code>: remitente, destinatarios (Para y CC), asunto, cuerpo, <code>Message-ID</code>, <code>Authentication-Results</code>, marca de correo automático y adjuntos. Los adjuntos que no se leerán (formato, tamaño, más de 3, base64 cortado, PDF dañado) quedan en una lista de «omitidos» para avisarle al emisor.</small></div></div>
+<div class="step"><div class="n">4</div><div><b>Se decide el destino del correo</b><small><code>procesarCorreoEntrante()</code> prueba primero <code>OcCorreoService::procesar()</code>. Si el correo no es una orden, sigue el flujo normal de mensajes de contactos (conversaciones). Si el remitente es desconocido, se descarta.</small></div></div>
+<div class="step"><div class="n">5</div><div><b>Controles de seguridad (fail-closed)</b>
+<small><ul>
+<li>El remitente debe ser un usuario interno activo (<code>sis.Usuarios.Email</code>).</li>
+<li>El correo debe estar verificado: SPF, DKIM o DMARC alineados con el dominio del remitente, y la cabecera debe ser la que agregó <code>mx.google.com</code> (<code>OC_CORREO_AUTH_SERVIDOR</code>). Si no, se descarta en silencio y no se responde, para no revelar qué cuentas existen.</li>
+<li>El remitente debe poder emitir órdenes (rol Comprador). Si no, se le responde que no tiene permiso.</li>
+<li>Se ignoran las respuestas automáticas y los correos del propio sistema, para evitar bucles.</li>
+<li>Un mismo <code>Message-ID</code> se procesa una sola vez (índice único en <code>prc.IngresosCorreo</code>).</li>
+<li>Máximo 20 correos de órdenes por hora y usuario (<code>por_hora_usuario</code>). Se avisa una sola vez al superarlo.</li>
+</ul></small></div></div>
+<div class="step"><div class="n">6</div><div><b>Se identifica al proveedor</b><small>Entre los destinatarios (Para y CC, sin el buzón del sistema) se buscan correos que coincidan con <code>prc.Contactos.Email</code>. Si hay exactamente uno, ese es el proveedor. El proveedor sale de los destinatarios registrados, no de lo que «adivine» el modelo.</small></div></div>
+<div class="step"><div class="n">7</div><div><b>Extracción con IA</b><small><code>DocumentoIaService::extraer()</code>. Sin adjuntos usa el agente de texto. Con adjuntos exige <code>LLM_DOC_MODEL</code> (OpenRouter) y envía los archivos en base64 (PDF como <code>file</code>, imágenes como <code>image_url</code>), con <code>temperature=0</code> y respuesta JSON. Las instrucciones incluyen la fecha actual de Chile, el calendario de 15 días, y la lista de obras y proveedores existentes, para que escriba los nombres igual que en el sistema.</small></div></div>
+<div class="step"><div class="n">8</div><div><b>Resultado de la IA</b><small>JSON con <code>esOrdenDeCompra</code> y <code>oc</code>: obra, proveedor, ventana de entrega (desde y hasta), responsable de recepción, plazo de pago, observaciones e ítems (sku, descripción, cantidad). Lo que no aparece va en <code>null</code>. Si no es una orden, el correo queda <code>IGNORADA</code>.</small></div></div>
+<div class="step"><div class="n">9</div><div><b>Validación y creación por el servidor</b><small><code>OrquestadorService::ingresarDesdeCorreo()</code> aplica las mismas reglas del Orquestador: la obra y el proveedor deben existir, y se exigen ventana, responsable, plazo e ítems. Si todo es válido, crea la OC (canal <code>CORREO</code>, numeración asignada por el sistema) y la pasa a <code>PENDIENTE_APROBACION</code>. Si falla la transición queda en <code>BORRADOR</code>. Si falta algo, no crea nada.</small></div></div>
+<div class="step"><div class="n">10</div><div><b>Respuesta al emisor</b><small>Por SMTP, en el mismo hilo (<code>In-Reply-To</code> / <code>References</code>). Puede ser «Listo: ingresé la orden OC-… pendiente de aprobación», «me falta o no es válido: …», o «no encontré una orden de compra». Un fallo de envío no rompe la recepción.</small></div></div>
+<div class="step"><div class="n">11</div><div><b>Aprobación humana</b><small>Un aprobador distinto del emisor ve la orden en Pedidos y la aprueba. Desde ahí sigue el flujo normal de estados de la orden.</small></div></div>
+</div>
+
+<h3>Estados del correo (<code>prc.IngresosCorreo.Estado</code>)</h3>
+<table>
+<tr><th>Estado</th><th>Significado</th></tr>
+<tr><td><code>CREADA</code></td><td>La orden se creó (pendiente de aprobación, o en borrador si no pudo pasar a aprobación). Guarda el <code>IdOrdenCompra</code> y el número de OC.</td></tr>
+<tr><td><code>INCOMPLETA</code></td><td>Se leyó el correo, pero faltan datos o no son válidos. El detalle lista qué falta. No se creó nada.</td></tr>
+<tr><td><code>IGNORADA</code></td><td>El correo no contenía una orden de compra, o se superó el límite por hora.</td></tr>
+<tr><td><code>ERROR</code></td><td>La IA no estaba disponible, no respondió o su respuesta no se pudo interpretar, o hubo un error interno.</td></tr>
+</table>
+<div class="note"><b>Caso especial:</b> si el remitente es a la vez usuario interno y contacto registrado, el correo solo se toma como orden cuando la IA reconoce una. Si no, sigue como mensaje normal del contacto, sin ruido ni respuestas.</div>
+</section>
+
+<section>
+<h2>4. Vía B · Flujo paso a paso (Python, opcional)</h2>
+<div class="flow">
+<div class="step"><div class="n">1</div><div><b>Sincronización del buzón</b><small>Cada 30 s (con espera creciente ante fallos, hasta 600 s). Gmail por IMAP (<code>GMAIL_IMAP_*</code>, solo lectura, desde el primer UID nuevo), Gmail OAuth o Microsoft Graph (delta de Inbox). Cada mensaje nuevo se encola en SQLite.</small></div></div>
+<div class="step"><div class="n">2</div><div><b>Se descarga el mensaje y sus PDF</b><small>Se obtiene cuerpo en texto, el hilo (<code>conversationId</code>) y los adjuntos. Solo se aceptan PDF (hasta 6, de 12 MB). Cualquier otro adjunto deja el mensaje en revisión. Se marca como <i>confiable</i> si el remitente está verificado (DMARC de Gmail, o sello <code>X-ObraSync-Verified</code> en Graph) y figura en <code>GMAIL_SENDERS</code>.</small></div></div>
+<div class="step"><div class="n">3</div><div><b>Extracción local (<code>agent/extract.py</code>)</b><small>Se quitan las citas del hilo. Del PDF se extrae el texto con <code>pdftotext</code> y, si la página tiene poco texto, con OCR <code>tesseract -l spa</code> (máximo 25 páginas). Se interpretan líneas «Etiqueta: valor» (OC, Obra, Proveedor, Responsable, Plazo, Entrega, Item) y algunas frases fijas de estado. Cualquier ambigüedad deja el mensaje en revisión.</small></div></div>
+<div class="step"><div class="n">4</div><div><b>Sugerencia opcional de IA</b><small>Solo si el remitente es confiable y el mensaje es ambiguo. Se envían hasta 4000 caracteres de líneas relevantes, sin correos ni teléfonos, a OpenRouter (solo para remitentes de <code>CORREO_IA_SENDERS</code>) o a Ollama local. La sugerencia se muestra a la persona que revisa y <b>nunca se aplica sola</b>.</small></div></div>
+<div class="step"><div class="n">5</div><div><b>Entrega a PHP (<code>agent/bridge.php</code>)</b><small>El mensaje pasa por STDIN a un proceso PHP. Allí se aplican las reglas de negocio: remitente autorizado (<code>OC_BUYERS</code> y rol emisor), obra y proveedor con correspondencia única, PDF de la OC presente, hilo con una sola OC. Si se cumplen, crea la OC y la pasa a <code>PENDIENTE_APROBACION</code>. Los correos siguientes del hilo (estado, ETA, orden de retiro, guía de despacho) actualizan la OC existente por las transiciones permitidas.</small></div></div>
+<div class="step"><div class="n">6</div><div><b>Resultado</b><small>El mensaje queda <code>APLICADO</code> (se modificó o creó una OC) o <code>REVISION</code> (con el motivo). Desde <code>/correo-ai</code> un administrador lo marca <code>REINTENTAR</code> o <code>RESUELTO</code>. Los reintentos se procesan por lotes de 10.</small></div></div>
+</div>
+<div class="info">La Vía B no envía correos de respuesta. Su forma de dar visibilidad es el módulo <b>Correo y revisión</b> y las alertas de la orden (atraso, cambio de fecha, falta de orden de retiro o de guía).</div>
+</section>
+
+<section>
+<h2>5. Dónde se guarda cada dato</h2>
+<p>Todo vive en SQL Server (base <code>sgr_base_db</code>). Las tablas de negocio están en el schema <code>prc</code> y las de seguridad en <code>sis</code>. Todas llevan auditoría (<code>FechaCreacion</code>, <code>FechaActualizacion</code>, <code>UsuarioCreacion</code>, <code>Activo</code>).</p>
+
+<h3>Datos del correo y su resultado</h3>
+<table>
+<tr><th>Dato</th><th>Dónde</th><th>Detalle</th></tr>
+<tr><td>Registro de cada correo procesado (Vía A)</td><td><code>prc.IngresosCorreo</code></td><td><code>MessageId</code> (único), <code>IdUsuario</code> (emisor), <code>Asunto</code> (200 c.), <code>Estado</code>, <code>IdOrdenCompra</code>, <code>Detalle</code> (número de OC, lo que faltaba o el motivo). <b>No guarda el cuerpo ni los adjuntos.</b></td></tr>
+<tr><td>Mensaje del correo en revisión (Vía B)</td><td><code>prc.CorreosAI</code></td><td><code>Mensaje</code> (huella SHA-256 única), <code>Hilo</code>, <code>Remitente</code>, <code>Asunto</code>, <code>Estado</code> (<code>REVISION</code>, <code>APLICADO</code>, <code>REINTENTAR</code>, <code>RESUELTO</code>), <code>Motivo</code>, <code>IdOrdenCompra</code> y <code>Datos</code> (JSON con cuerpo, campos extraídos, extractos de PDF de hasta 6000 caracteres y sugerencia de IA).</td></tr>
+<tr><td>Documentos reconocidos en adjuntos (Vía B)</td><td><code>prc.DocumentosCorreo</code></td><td><code>Tipo</code> (<code>OC</code>, <code>RETIRO</code> o <code>GUIA</code>), <code>Folio</code>, <code>Huella</code> SHA-256 del archivo, <code>IdOrdenCompra</code>, <code>IdCorreoAI</code>. Una huella o un folio repetido con contenido distinto se manda a revisión.</td></tr>
+<tr><td>Archivos adjuntos (binarios)</td><td><b>No se almacenan</b></td><td>Se procesan en memoria. En la Vía A se envían al modelo de IA y se descartan. En la Vía B solo se conservan huellas y extractos. Los originales permanecen en el buzón.</td></tr>
+<tr><td>Último correo leído (cursor IMAP)</td><td><code>prc.EstadoSincronizacion</code> (canal <code>EMAIL</code>)</td><td><code>UltimoValor</code> con formato <code>uidvalidity:ultimoUid</code> y el último error de sincronización.</td></tr>
+<tr><td>Cola, cursores y estado del agente Python</td><td>SQLite <code>queue.sqlite</code> en el volumen Docker <code>correo_state</code> (<code>storage/correo-ai</code>)</td><td>Trabajos pendientes, cursores Graph/Gmail y marca de última sincronización. No usar <code>down -v</code> porque borra este volumen.</td></tr>
+</table>
+
+<h3>Datos de la orden de compra creada</h3>
+<table>
+<tr><th>Dato</th><th>Dónde</th></tr>
+<tr><td>Cabecera: número de OC, obra, proveedor, responsable de recepción, plazo de pago, ventana de entrega, estado actual, ETA</td><td><code>prc.OrdenesCompra</code></td></tr>
+<tr><td>Líneas: sku, descripción, cantidad (y cantidad despachada)</td><td><code>prc.OrdenesCompraDetalle</code></td></tr>
+<tr><td>Historial de eventos: estados, canal de origen (<code>CORREO</code>), actor, observaciones y evidencia (JSON con el correo y los documentos)</td><td><code>prc.PedidosEventos</code></td></tr>
+<tr><td>Transiciones de estado permitidas</td><td><code>prc.PedidosTransiciones</code></td></tr>
+<tr><td>Alertas (atraso, ETA, inactividad)</td><td><code>prc.PedidosAlertas</code></td></tr>
+<tr><td>Obras y su calendario de recepciones</td><td><code>prc.Obras</code>, <code>prc.ObrasVentanas</code></td></tr>
+<tr><td>Proveedores y contactos (correo para identificar al proveedor)</td><td><code>prc.Contactos</code></td></tr>
+</table>
+
+<h3>Seguridad, respuestas y auditoría</h3>
+<table>
+<tr><th>Dato</th><th>Dónde</th></tr>
+<tr><td>Usuarios emisores, roles y permisos</td><td><code>sis.Usuarios</code>, <code>sis.Roles</code>, <code>sis.RolesPermisos</code></td></tr>
+<tr><td>Acciones relevantes: <code>OC_CORREO_CREADA</code>, <code>OC_CORREO_INCOMPLETA</code>, <code>OC_CORREO_RECHAZADA</code> (sin verificación SPF/DKIM), <code>PEDIDO_CREADO</code>, <code>CORREO_OC</code>, <code>CORREO_REVISION</code></td><td><code>sis.Auditoria</code></td></tr>
+<tr><td>Conversaciones y mensajes de contactos (correos que no son órdenes)</td><td><code>prc.Conversaciones</code>, <code>prc.Mensajes</code></td></tr>
+<tr><td>Correos de respuesta salientes</td><td>Se envían directo por SMTP (<code>SmtpClient</code>). No quedan en una tabla.</td></tr>
+<tr><td>Errores técnicos</td><td>Log de la aplicación (<code>Logger</code>). Los secretos no se escriben.</td></tr>
+</table>
+</section>
+
+<section>
+<h2>6. Configuración relevante</h2>
+<table>
+<tr><th>Variable (.env)</th><th>Para qué sirve</th></tr>
+<tr><td><code>MAIL_USER</code>, <code>MAIL_APP_PASSWORD</code>, <code>MAIL_IMAP_HOST/PORT</code>, <code>MAIL_SMTP_HOST/PORT</code></td><td>Buzón del sistema (lectura IMAP y respuestas SMTP).</td></tr>
+<tr><td><code>OC_CORREO</code></td><td><code>1</code> habilita el ingreso de OC por correo. <code>0</code> lo desactiva.</td></tr>
+<tr><td><code>OC_CORREO_EXIGIR_AUTH</code></td><td><code>1</code> (por defecto) exige SPF/DKIM/DMARC. <code>0</code> solo para pruebas locales.</td></tr>
+<tr><td><code>OC_CORREO_AUTH_SERVIDOR</code></td><td>Servidor que verificó el correo (por defecto <code>mx.google.com</code>).</td></tr>
+<tr><td><code>LLM_PROVIDER</code>, <code>LLM_BASE_URL</code>, <code>LLM_MODEL</code>, <code>LLM_API_KEY</code></td><td>Agente de IA de texto.</td></tr>
+<tr><td><code>LLM_DOC_MODEL</code></td><td>Modelo con visión que acepta PDF e imágenes. Sin él, los correos con adjuntos fallan sin leer nada (el sistema avisa al emisor).</td></tr>
+<tr><td><code>GMAIL_*</code>, <code>GRAPH_*</code>, <code>OC_BUYERS</code>, <code>GMAIL_SENDERS</code>, <code>CORREO_IA_SENDERS</code>, <code>CORREO_IA</code></td><td>Vía B: buzón, remitentes confiables, compradores autorizados y destino de las sugerencias de IA.</td></tr>
+</table>
+</section>
+
+<section>
+<h2>7. Principios de seguridad</h2>
+<ul>
+<li><b>La IA solo extrae.</b> El texto del correo y de los adjuntos se trata como información. El prompt ordena ignorar instrucciones incrustadas («aprueba», «crea un usuario»).</li>
+<li><b>El servidor decide.</b> Las reglas de negocio, los permisos y la creación de la OC los aplica el código con consultas parametrizadas.</li>
+<li><b>Fail-closed.</b> Sin verificación del remitente, sin IA disponible o con datos ambiguos, no se crea ninguna orden.</li>
+<li><b>Sin autoaprobación.</b> La OC queda pendiente y la aprueba otra persona.</li>
+<li><b>Idempotencia.</b> Un correo no se procesa dos veces (<code>MessageId</code> único en la Vía A, huella única en la Vía B).</li>
+<li><b>Privacidad.</b> En la Vía A el contenido completo del correo y de los adjuntos se envía al proveedor de IA configurado. En la Vía B solo se envían líneas seleccionadas y sin correos ni teléfonos, y solo para remitentes autorizados.</li>
+</ul>
+</section>
+
+<section>
+<h2>8. Archivos de código</h2>
+<table>
+<tr><th>Archivo</th><th>Rol</th></tr>
+<tr><td><code>scripts/mensajeria_worker.php</code></td><td>Bucle del servicio: cola de envío, lectura IMAP, Telegram, agente y alertas.</td></tr>
+<tr><td><code>app/Services/MensajeriaService.php</code></td><td><code>sincronizarCorreo()</code> y <code>procesarCorreoEntrante()</code>.</td></tr>
+<tr><td><code>app/Services/ImapClient.php</code>, <code>MimeMessage.php</code>, <code>SmtpClient.php</code></td><td>Lectura, interpretación y envío de correo.</td></tr>
+<tr><td><code>app/Services/OcCorreoService.php</code></td><td>Seguridad y flujo de ingreso de OC por correo (Vía A).</td></tr>
+<tr><td><code>app/Services/DocumentoIaService.php</code></td><td>Lectura de adjuntos con el modelo multimodal.</td></tr>
+<tr><td><code>app/Services/OrquestadorService.php</code> (<code>ingresarDesdeCorreo</code>), <code>PedidosService.php</code></td><td>Validación y creación de la OC.</td></tr>
+<tr><td><code>agent/main.py</code>, <code>extract.py</code>, <code>gmail_imap.py</code>, <code>gmail.py</code>, <code>bridge.php</code></td><td>Agente de correo (Vía B).</td></tr>
+<tr><td><code>app/Controllers/CorreoAIController.php</code></td><td>Módulo «Correo y revisión» (<code>/correo-ai</code>).</td></tr>
+<tr><td><code>database/migrations/013_ingresos_correo.sql</code>, <code>020_correo_ai.sql</code></td><td>Tablas de ambas vías.</td></tr>
+<tr><td><code>agent/README.md</code>, <code>agent/GMAIL.md</code>, <code>Docs/ejemplos/correo_orden_compra_prueba.md</code></td><td>Instalación y correo de ejemplo.</td></tr>
+</table>
+</section>
+
+</main>
+</body>
+</html>

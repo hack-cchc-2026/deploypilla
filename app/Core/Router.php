@@ -36,15 +36,19 @@ class Router
         '/api/auth/login',
         '/api/auth/logout',
         '/api/health',
+        '/obrasync',
         '/',
         // Confirmación de consultas de seguimiento: la autorización es el token de un solo uso
         '/seguimiento/confirmar',
         // Orquestador por enlace: la credencial es el token del enlace (ver EnlaceController)
         '/api/enlace/estado',
-        '/api/enlace/chat',
+        '/api/enlace/despacho',
+        '/api/enlace/despacho/iniciar',
+        '/api/enlace/despacho/recepcion',
+        '/api/enlace/proveedor',
+        '/api/enlace/proveedor/confirmar',
+        '/api/enlace/proveedor/qr',
         '/api/enlace/accion',
-        '/api/enlace/hablar',
-        '/api/enlace/escuchar',
         // Orquestador conversacional por enlace (la credencial es el token del enlace)
         '/api/orquestador/estado',
         '/api/orquestador/chat',
@@ -62,6 +66,8 @@ class Router
         '/api/auth/perfil',
         '/api/auth/avatar',
         '/api/auth/cambiar-password',
+        '/api/auth/telegram',
+        '/correo-ai/adjunto',
     ];
 
     public function __construct(Request $request, Response $response)
@@ -84,6 +90,8 @@ class Router
         $this->addRoute('PUT', '/api/auth/perfil', 'App\\Controllers\\AuthController', 'actualizarPerfil');
         $this->addRoute('POST', '/api/auth/avatar', 'App\\Controllers\\AuthController', 'subirAvatar');
         $this->addRoute('POST', '/api/auth/cambiar-password', 'App\\Controllers\\AuthController', 'cambiarPassword');
+        // Código de vínculo de Telegram del propio usuario: auth-only (cada quien genera el suyo)
+        $this->addRoute('POST', '/api/auth/telegram', 'App\\Controllers\\AuthController', 'telegramCodigo');
 
         // Health check
         $this->addRoute('GET', '/api/health', 'App\\Controllers\\HealthController', 'check');
@@ -108,6 +116,8 @@ class Router
 
         // Gestión de Usuarios
         $this->addRoute('GET', '/api/admin/usuarios', 'App\\Controllers\\UsuariosController', 'index');
+        $this->addRoute('GET', '/api/admin/agente', 'App\\Controllers\\ConfiguracionAgenteController', 'index');
+        $this->addRoute('PUT', '/api/admin/agente', 'App\\Controllers\\ConfiguracionAgenteController', 'update');
         $this->addRoute('POST', '/api/admin/usuarios', 'App\\Controllers\\UsuariosController', 'store');
         $this->addRoute('PUT', '/api/admin/usuarios', 'App\\Controllers\\UsuariosController', 'update');
         $this->addRoute('PATCH', '/api/admin/usuarios', 'App\\Controllers\\UsuariosController', 'toggle');
@@ -152,36 +162,52 @@ class Router
 
         $this->addRoute('GET', '/api/correo-ai', 'App\\Controllers\\CorreoAIController', 'index');
         $this->addRoute('POST', '/api/correo-ai', 'App\\Controllers\\CorreoAIController', 'revisar');
+        // Descarga de adjuntos: auth-only (la visibilidad se verifica por fila en el controlador)
+        $this->addRoute('GET', '/correo-ai/adjunto', 'App\\Controllers\\CorreoAIController', 'adjunto');
         // Pedidos (trazabilidad de órdenes de compra). Las subrutas heredan el permiso del módulo /pedidos
         // por prefijo (RBACMiddleware); ninguna es pública ni auth-only. La visibilidad por fila y la
         // transición permitida para el rol se verifican además en PedidosService (403).
         $this->addRoute('GET', '/api/pedidos', 'App\\Controllers\\PedidosController', 'index');
+        $this->addRoute('GET', '/api/chat-agente', 'App\\Controllers\\ChatAgenteController', 'index');
+        $this->addRoute('POST', '/api/chat-agente', 'App\\Controllers\\ChatAgenteController', 'preguntar');
         $this->addRoute('POST', '/api/pedidos', 'App\\Controllers\\PedidosController', 'store');
         $this->addRoute('PUT', '/api/pedidos', 'App\\Controllers\\PedidosController', 'update');
         $this->addRoute('GET', '/api/pedidos/detalle', 'App\\Controllers\\PedidosController', 'detalle');
         $this->addRoute('GET', '/api/pedidos/catalogos', 'App\\Controllers\\PedidosController', 'catalogos');
         $this->addRoute('GET', '/api/pedidos/indicadores', 'App\\Controllers\\PedidosController', 'indicadores');
         $this->addRoute('POST', '/api/pedidos/transicion', 'App\\Controllers\\PedidosController', 'transicion');
-        $this->addRoute('POST', '/api/pedidos/interpretar', 'App\\Controllers\\PedidosController', 'interpretar');
         $this->addRoute('POST', '/api/pedidos/retiros', 'App\\Controllers\\PedidosController', 'crearRetiro');
         $this->addRoute('POST', '/api/pedidos/cierre', 'App\\Controllers\\PedidosController', 'cerrarOrden');
         $this->addRoute('POST', '/api/pedidos/obras', 'App\\Controllers\\PedidosController', 'crearObra');
         $this->addRoute('GET', '/api/pedidos/enlace/destinatarios', 'App\\Controllers\\PedidosController', 'enlaceDestinatarios');
         $this->addRoute('POST', '/api/pedidos/enlace', 'App\\Controllers\\PedidosController', 'enlace');
-        // Alta de proveedores por voz (Comprador y administrador; la cuenta de acceso solo la crea un administrador)
-        $this->addRoute('POST', '/api/pedidos/proveedores/interpretar', 'App\\Controllers\\PedidosController', 'proveedorInterpretar');
+        $this->addRoute('POST', '/api/pedidos/enlace/etapa', 'App\\Controllers\\PedidosController', 'enlaceEtapa');
         $this->addRoute('POST', '/api/pedidos/proveedores', 'App\\Controllers\\PedidosController', 'proveedorCrear');
-        $this->addRoute('POST', '/api/pedidos/voz/hablar', 'App\\Controllers\\PedidosController', 'vozHablar');
-        $this->addRoute('POST', '/api/pedidos/voz/escuchar', 'App\\Controllers\\PedidosController', 'vozEscuchar');
 
-        // Orquestador por enlace (check / chat / voz): PÚBLICO, con el token del enlace como credencial.
-        // La página es siempre la misma (no revela si el token es válido); las acciones validan el token.
+        // Órdenes de compra (documento imprimible, estándar CChC-Gemines). Las subrutas heredan el permiso del módulo /ordenes-compra
+        $this->addRoute('GET', '/api/ordenes-compra', 'App\\Controllers\\OrdenesCompraController', 'index');
+        $this->addRoute('POST', '/api/ordenes-compra', 'App\\Controllers\\OrdenesCompraController', 'store');
+        $this->addRoute('GET', '/api/ordenes-compra/catalogos', 'App\\Controllers\\OrdenesCompraController', 'catalogos');
+        $this->addRoute('GET', '/ordenes-compra/documento', 'App\\Controllers\\OrdenesCompraController', 'documento');
+
+        // Guías de despacho recibidas (revisión en formato estándar). Las subrutas heredan el permiso del módulo /guias-despacho
+        $this->addRoute('GET', '/api/guias-despacho', 'App\\Controllers\\GuiasDespachoController', 'index');
+        $this->addRoute('GET', '/guias-despacho/documento', 'App\\Controllers\\GuiasDespachoController', 'documento');
+
+        // Acciones públicas: el token del enlace es la credencial.
+        $this->addRoute('GET', '/obrasync', 'App\\Controllers\\EnlaceController', 'promocion');
+        $this->addRoute('GET', '/o/recepcion/gestion', 'App\\Controllers\\EnlaceController', 'pagina');
         $this->addRoute('GET', '/o/{token}', 'App\\Controllers\\EnlaceController', 'pagina');
+        $this->addRoute('GET', '/o/despacho/{token}', 'App\\Controllers\\EnlaceController', 'paginaDespacho');
+        $this->addRoute('GET', '/o/proveedor/gestion', 'App\\Controllers\\EnlaceController', 'paginaProveedor');
+        $this->addRoute('POST', '/api/enlace/proveedor', 'App\\Controllers\\EnlaceController', 'proveedor');
+        $this->addRoute('POST', '/api/enlace/proveedor/confirmar', 'App\\Controllers\\EnlaceController', 'confirmarProveedor');
+        $this->addRoute('POST', '/api/enlace/proveedor/qr', 'App\\Controllers\\EnlaceController', 'qrProveedor');
+        $this->addRoute('POST', '/api/enlace/despacho', 'App\\Controllers\\EnlaceController', 'despacho');
+        $this->addRoute('POST', '/api/enlace/despacho/iniciar', 'App\\Controllers\\EnlaceController', 'iniciarDespacho');
+        $this->addRoute('POST', '/api/enlace/despacho/recepcion', 'App\\Controllers\\EnlaceController', 'recepcionDespacho');
         $this->addRoute('POST', '/api/enlace/estado', 'App\\Controllers\\EnlaceController', 'estado');
-        $this->addRoute('POST', '/api/enlace/chat', 'App\\Controllers\\EnlaceController', 'chat');
         $this->addRoute('POST', '/api/enlace/accion', 'App\\Controllers\\EnlaceController', 'accion');
-        $this->addRoute('POST', '/api/enlace/hablar', 'App\\Controllers\\EnlaceController', 'hablar');
-        $this->addRoute('POST', '/api/enlace/escuchar', 'App\\Controllers\\EnlaceController', 'escuchar');
 
         // Orquestador (órdenes de compra por conversación). Gestión: protegida por RBAC sobre /orquestador
         // (administrador y Comprador). Uso del enlace: PÚBLICO, con el token del enlace como credencial.
@@ -205,6 +231,7 @@ class Router
 
         // Obras y sus ventanas de entrega. Protegidas por RBAC sobre /obras
         $this->addRoute('GET', '/api/obras', 'App\\Controllers\\ObrasController', 'index');
+        $this->addRoute('GET', '/api/obras/recepcionistas', 'App\\Controllers\\ObrasController', 'recepcionistas');
         $this->addRoute('GET', '/api/obras/calendario', 'App\\Controllers\\ObrasController', 'calendario');
         $this->addRoute('POST', '/api/obras', 'App\\Controllers\\ObrasController', 'crear');
         $this->addRoute('PUT', '/api/obras', 'App\\Controllers\\ObrasController', 'actualizar');

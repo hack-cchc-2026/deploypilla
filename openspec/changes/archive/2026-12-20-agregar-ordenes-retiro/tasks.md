@@ -10,13 +10,13 @@
 - [x] pedidos.56 Interfaz: OC con retiros anidados, saldo por producto, botón "Nuevo retiro", listados filtrados
 
 ## orquestador
-- [ ] orquestador.40 Intenciones "crear retiro" y "consultar saldo" (hecho: la consulta de OC muestra retiros y saldo y reconoce `OC-…-R1`)
-- [ ] orquestador.41 Ingreso de OC con calendario de entregas
+- [>] orquestador.40 Intenciones "crear retiro" y "consultar saldo" (hecho: la consulta de OC muestra retiros y saldo y reconoce `OC-…-R1`; la intención "crear retiro" se movió al cambio `agregar-retiros-por-asistente`)
+- [>] orquestador.41 Ingreso de OC con calendario de entregas (movida a `agregar-retiros-por-asistente`)
 
 ## mensajeria
-- [ ] mensajeria.40 Correo: el modelo extrae `entregas` (ventana y cantidades) y se ingresa la OC con su calendario
+- [>] mensajeria.40 Correo: el modelo extrae `entregas` (ventana y cantidades) y se ingresa la OC con su calendario (movida a `agregar-retiros-por-asistente`)
 - [x] mensajeria.41 Asistente del proveedor (web y Telegram): cada retiro aparece como su propia orden en el contexto
 
 ## Verificación y cierre
 - [x] Pruebas (23/23 con base revertida): saldo y sobre-retiro, cierre automático y con saldo, recepción parcial devuelve saldo, OC clásica intacta, sin riesgo en la OC en ejecución, avisos al proveedor
-- [ ] Aplicar el delta a `openspec/specs/pedidos/spec.md` y archivar el cambio
+- [x] Aplicar el delta a `openspec/specs/pedidos/spec.md` y archivar el cambio

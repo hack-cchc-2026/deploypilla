@@ -1,6 +1,10 @@
 <?php
 namespace App\Controllers;
 use App\Core\Audit;
+use App\Core\Logger;
+use App\Middleware\RBACMiddleware;
+use App\Models\AdjuntosCorreoModel;
+use App\Services\PedidosService;
 
 final class CorreoAIController extends BaseController
 {
@@ -26,6 +30,11 @@ final class CorreoAIController extends BaseController
                 JSON_QUERY(c.Datos,'$.attachments') Adjuntos,JSON_QUERY(c.Datos,'$.suggestion') Sugerencia
                 FROM prc.CorreosAI c LEFT JOIN prc.OrdenesCompra oc ON oc.IdOrdenCompra=c.IdOrdenCompra
                 WHERE c.Activo=1 ORDER BY CASE WHEN c.Estado='REVISION' THEN 0 ELSE 1 END, c.IdCorreoAI DESC");
+            $adjModelo = new AdjuntosCorreoModel();
+            foreach ($data['mensajes'] as &$m) {
+                $m['AdjuntosArchivos'] = $adjModelo->porCorreo((int) $m['IdCorreoAI']);
+            }
+            unset($m);
         }
         $this->response->success($data);
     }
@@ -46,5 +55,64 @@ final class CorreoAIController extends BaseController
         }
         Audit::log('CORREO_REVISION','CorreoAI',(string)$id,['estado'=>$estado]);
         $this->response->success(['estado'=>$estado]);
+    }
+
+    /**
+     * GET /correo-ai/adjunto?id= — descarga/muestra un adjunto almacenado.
+     * Ruta auth-only (sin RBAC de módulo): el acceso se verifica aquí —
+     * si el adjunto tiene OC enlazada exige la visibilidad por fila;
+     * si no, exige permiso GET sobre el módulo de su padre
+     * (/correo-ai para el agente, /mensajeria para IMAP).
+     */
+    public function adjunto(): void
+    {
+        try {
+            $id = (int) ($this->request->getQuery('id') ?? 0);
+            $modelo = new AdjuntosCorreoModel();
+            $a = $id > 0 ? $modelo->adjunto($id) : null;
+            if ($a === null) {
+                $this->response->notFound('Adjunto no encontrado.');
+                return;
+            }
+            $idUsuario = $this->getUserId();
+            if (!$idUsuario) {
+                $this->response->unauthorized();
+                return;
+            }
+
+            if (!empty($a['IdOrdenCompra'])) {
+                $svc = new PedidosService();
+                $p = $svc->model()->pedido((int) $a['IdOrdenCompra']);
+                if ($p === null || !$svc->visible($svc->contexto((string) $idUsuario), $p)) {
+                    $this->response->forbidden('No tiene acceso a este adjunto.');
+                    return;
+                }
+            } else {
+                $modulo = $a['IdCorreoAI'] !== null ? '/correo-ai' : '/mensajeria';
+                $ok = false;
+                foreach (RBACMiddleware::getUserPermissions((string) $idUsuario) as $perm) {
+                    if (($perm['metodo_http'] ?? '') === 'GET' && ($perm['ruta'] ?? '') === $modulo) {
+                        $ok = true;
+                        break;
+                    }
+                }
+                if (!$ok) {
+                    $this->response->forbidden('No tiene acceso a este adjunto.');
+                    return;
+                }
+            }
+
+            $bin = $modelo->contenido($id);
+            if ($bin === null) {
+                $this->response->notFound('Adjunto no encontrado.');
+                return;
+            }
+            Audit::log('ADJUNTO_CORREO_DESCARGADO', 'AdjuntoCorreo', (string) $id, ['nombre' => $a['NombreArchivo']]);
+            $this->response->setHeader('Cache-Control', 'no-store');
+            $this->response->binary($bin, (string) $a['ContentType'], (string) $a['NombreArchivo']);
+        } catch (\Throwable $e) {
+            Logger::exception($e, ['origen' => __METHOD__]);
+            $this->response->internalError('Error al descargar el adjunto.');
+        }
     }
 }

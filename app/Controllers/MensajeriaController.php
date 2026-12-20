@@ -228,6 +228,7 @@ class MensajeriaController extends BaseController
         }
 
         $c = $hilo['conversacion'];
+        $adjuntos = (new \App\Models\AdjuntosCorreoModel())->porMensajes(array_column($hilo['mensajes'], 'IdMensaje'));
         $this->response->success([
             'conversacion' => [
                 'id'         => (int) $c['IdConversacion'],
@@ -248,6 +249,11 @@ class MensajeriaController extends BaseController
                 'error'     => $m['UltimoError'],
                 'intentos'  => (int) $m['Intentos'],
                 'fecha'     => $m['EnviadoRecibidoEn'] ?? $m['FechaCreacion'],
+                'adjuntos'  => array_map(fn(array $a) => [
+                    'id'     => (int) $a['IdAdjuntoCorreo'],
+                    'nombre' => $a['NombreArchivo'],
+                    'tipo'   => $a['ContentType'],
+                ], $adjuntos[(int) $m['IdMensaje']] ?? []),
             ], $hilo['mensajes']),
         ]);
     }

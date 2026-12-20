@@ -40,6 +40,12 @@ class ObrasController extends BaseController
         }, __METHOD__);
     }
 
+    public function recepcionistas(): void
+    {
+        $this->response->setHeader('Cache-Control', 'no-store');
+        $this->ejecutar(fn() => $this->response->success($this->service->recepcionistas($this->contexto())), __METHOD__);
+    }
+
     /** GET /api/obras/calendario?id=N&semana=YYYY-MM-DD[&excepto=ocId] → horarios y reservas de la semana */
     public function calendario(): void
     {

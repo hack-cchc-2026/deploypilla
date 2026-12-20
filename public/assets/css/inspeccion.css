@@ -1,0 +1,17 @@
+.inspeccion { color:#173451; margin:14px 0; overflow-wrap:anywhere }
+.inspeccion h3 { margin:0 0 12px; font-size:1.12rem }
+.ins-linea { display:grid; align-items:center; grid-template-columns:minmax(0,1fr) 92px auto; gap:12px; padding:12px 0; border-top:1px solid #dae4ef }
+.ins-linea small { display:block; color:#45627c; margin-top:4px }
+.inspeccion label { display:block; font-size:.91rem; font-weight:500; margin:0 }
+.inspeccion input:not([type=checkbox]),.inspeccion textarea { display:block; box-sizing:border-box; width:100%; padding:10px; border:1px solid #afc4da; border-radius:8px; background:white; color:inherit; font:inherit; font-size:16px; margin:4px 0 }
+.inspeccion input[type=checkbox] { width:20px; height:20px; vertical-align:middle; accent-color:#b53d20 }
+.ins-acciones:not([hidden]) { display:flex; flex-wrap:wrap; gap:10px; margin-top:14px }
+.ins-acciones button { flex:1 1 155px; min-height:48px; border:1px solid #116449; border-radius:10px; font:inherit; font-weight:650; background:#116449; color:white; cursor:pointer; padding:10px }
+.ins-acciones button:last-child { color:#a0351c; border-color:#cd735e; background:#fff6f3 }
+.ins-acciones button:disabled { opacity:.6; cursor:wait }
+.inspeccion [role=alert]:not(:empty) { color:#a0351c; margin-top:12px }
+.ins-motivo { display:grid; gap:10px }
+@media(max-width:520px) {
+    .ins-linea { grid-template-columns:1fr 1fr }
+    .ins-linea > div { grid-column:1/-1 }
+}

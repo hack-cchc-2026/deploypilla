@@ -181,6 +181,7 @@ class Graph:
                     ids.append(previous.get('internetMessageId'))
                     codes.update(re.findall(r'\bOC-[\w-]+',previous.get('subject','')+'\n'+(previous.get('body') or {}).get('content',''),re.I))
         m=dict(id=digest(self.addr+':'+(r.get('internetMessageId') or r['id'])),thread=digest(self.addr+':'+cid),
+               messageId=r.get('internetMessageId') or '',  # crudo: enhebra el acuse
                sender=sender,trusted=trusted,subject=r.get('subject') or '',body=r['body']['content'],
                received=r['receivedDateTime'],related=ids)
         files=[]
@@ -191,7 +192,7 @@ class Graph:
                 if not a.get('name','').lower().endswith('.pdf') or a['size']>12_000_000 or len(files)>=6:
                     return dict(m,docs=[],fields={},issue='Adjunto incompatible, excesivo o demasiado grande')
                 f=self.get(url+'/attachments/'+quote(a['id'],safe=''))
-                files.append(base64.b64decode(f.get('contentBytes','')))
+                files.append({'name':a.get('name') or 'adjunto.pdf','data':base64.b64decode(f.get('contentBytes',''))})
         parsed=extract(m,files)
         if 'oc' not in parsed['fields'] and len(codes)==1:
             parsed['fields']['oc']=next(iter(codes)).upper()

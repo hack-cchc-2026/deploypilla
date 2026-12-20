@@ -1413,6 +1413,9 @@ TXT;
             . ', recibe ' . $plan['responsableRecepcion'] . ', pago a ' . $plan['plazoPagoDias'] . ' días';
         try {
             $this->pedidos->transicionar($ctx, (int) $res['id'], ['estadoNuevo' => 'PENDIENTE_APROBACION'], 'CORREO');
+            // El correo verificado del emisor ya es la autorización: el sistema aprueba sin aprobador humano.
+            $this->pedidos->transicionar($this->pedidos->contextoSistema(), (int) $res['id'],
+                ['estadoNuevo' => 'APROBADA', 'observaciones' => 'Aprobación automática por ingreso por correo'], 'CORREO');
         } catch (PedidosException $e) {
             Logger::warning('Orden por correo creada pero no pasó a aprobación', ['orden' => $res['numeroOC'], 'error' => $e->getMessage()]);
             return ['estado' => 'BORRADOR', 'numeroOC' => $res['numeroOC'], 'idOrden' => (int) $res['id'], 'faltan' => [$e->getMessage()], 'avisos' => $ev['avisos'], 'resumen' => $resumen];

@@ -1,12 +1,11 @@
 <?php
 /**
- * ObraSync - Orquestador por enlace (botón de check, chat de texto y chat de voz)
+ * ObraSync - Acciones por enlace
  *
  * Un enlace es una credencial temporal para UNA persona sobre UN pedido: abre una página móvil sin
  * contraseña donde esa persona consulta el estado y ejecuta el paso que le toca. Según el estado:
  *   - CHECK:    el paso no necesita datos → un botón grande de check.
- *   - CHAT:     el paso necesita datos (ETA, cantidades, motivo) → chat de texto o de voz; el asistente
- *               propone y la persona confirma.
+ *   - FORMULARIO: el paso necesita datos (ETA, cantidades, motivo).
  *   - CONSULTA: no le toca actuar ahora → solo consultar el estado.
  *   - FINAL:    pedido cerrado.
  *
@@ -137,6 +136,180 @@ class EnlacesService
         ];
     }
 
+    public function destinoEtapa(array $ctx, array $p): ?string
+    {
+        if (!$this->pedidos->visible($ctx, $p)) {
+            return null;
+        }
+        $otros = $this->puedeEmitirAOtros($ctx);
+        $estado = $p['EstadoActual'];
+        $model = $this->pedidos->model();
+        if (ProveedorEnlaceService::admiteEtapa($estado)) {
+            if (!$otros && !$this->pedidos->puedeActuarComo($ctx, 'BODEGA_ORIGEN', $p)) {
+                return null;
+            }
+            $proveedor = $model->proveedor((int) $p['IdProveedor']);
+            return filter_var($proveedor['Email'] ?? '', FILTER_VALIDATE_EMAIL) ? 'proveedor' : null;
+        }
+        if ($estado === 'ENTREGADO_A_TRANSPORTISTA') {
+            $chofer = (string) $p['IdRepartidor'];
+            if (!$otros && ($chofer === '' || strcasecmp($chofer, $ctx['idUsuario']) !== 0)) {
+                return null;
+            }
+            return $this->retiroDisponible($p, $chofer) && $model->ultimaEntregaTransportista((int) $p['IdOrdenCompra'])
+                ? 'despacho' : null;
+        }
+        if (in_array($estado, ['EN_RUTA', 'ENTREGADO_EN_DESTINO', 'EN_INSPECCION_RECEPCION', 'RECEPCION_CONFORME'], true)) {
+            try {
+                $u = $this->receptor($p);
+            } catch (PedidosException) {
+                return null;
+            }
+            return $otros || strcasecmp($ctx['idUsuario'], $u['IdUsuario']) === 0 ? 'recepcion' : null;
+        }
+        return null;
+    }
+
+    public function emitirEtapa(array $ctx, int $id, string $estado): array
+    {
+        $model = $this->pedidos->model();
+        return $model->db()->transaction(function () use ($model, $ctx, $id, $estado) {
+            $p = $model->pedido($id, true);
+            if (!$p || !$this->pedidos->visible($ctx, $p)) {
+                throw new PedidosException('Pedido no encontrado.', 404);
+            }
+            if ($p['EstadoActual'] !== $estado) {
+                throw new PedidosException('La etapa cambió. Actualice el detalle del pedido.', 409);
+            }
+            $destino = $this->destinoEtapa($ctx, $p);
+            $url = match ($destino) {
+                'proveedor' => (new ProveedorEnlaceService($this->pedidos))->emitir($p),
+                'despacho' => $this->emitirInicioDespacho($p),
+                'recepcion' => $this->emitirRecepcionManual($p, $ctx),
+                default => null,
+            };
+            if (!$url) {
+                throw new PedidosException('No hay un enlace disponible para este pedido y usuario.', 403);
+            }
+            Audit::log('PEDIDO_ENLACE_EMITIDO', 'OrdenCompra', (string) $id,
+                ['estado' => $estado, 'destino' => $destino], null, $ctx['idUsuario']);
+            return ['url' => $url, 'destino' => $destino, 'horas' => (int) $this->pedidos->config()['enlace_horas']];
+        });
+    }
+
+    private function emitirRecepcionManual(array $p, array $ctx): string
+    {
+        $u = $this->receptor($p);
+        if (!$this->puedeEmitirAOtros($ctx) && strcasecmp($ctx['idUsuario'], $u['IdUsuario']) !== 0) {
+            throw new PedidosException('El responsable cambió. Actualice el detalle.', 409);
+        }
+        return $this->crearUrlRecepcion($p, $u, $ctx['idUsuario']);
+    }
+
+    private function crearUrlRecepcion(array $p, array $u, ?string $emisor): string
+    {
+        $token = bin2hex(random_bytes(32));
+        $horas = (int) $this->pedidos->config()['enlace_horas'];
+        $this->pedidos->model()->crearEnlace((int) $p['IdOrdenCompra'], $u['IdUsuario'], hash('sha256', $token),
+            (new \DateTimeImmutable("+{$horas} hours"))->format('c'), $emisor, contacto: ['Email' => $u['Email']]);
+        return self::urlBase() . '/o/recepcion/gestion#' . $token;
+    }
+
+    public function responsableRecordatorio(array $p): ?array
+    {
+        $model = $this->pedidos->model();
+        $estado = $p['EstadoActual'];
+        if (ProveedorEnlaceService::admiteEtapa($estado)) {
+            $id = (int) $p['IdProveedor'];
+            $correo = $model->proveedor($id)['Email'] ?? null;
+            $rol = 'proveedor';
+        } elseif ($estado === 'ENTREGADO_A_TRANSPORTISTA' && $p['IdRepartidor']) {
+            $id = $p['IdRepartidor'];
+            $correo = $model->correoRepartidor($id);
+            $rol = 'despacho';
+        } elseif (in_array($estado, ['EN_RUTA','ENTREGADO_EN_DESTINO','EN_INSPECCION_RECEPCION','RECEPCION_CONFORME'], true)) {
+            try {
+                $u = $this->receptor($p);
+            } catch (PedidosException) {
+                return null;
+            }
+            $id = $u['IdUsuario'];
+            $correo = $u['Email'];
+            $rol = 'recepcion';
+        } else {
+            return null;
+        }
+        return filter_var($correo, FILTER_VALIDATE_EMAIL)
+            ? ['rol'=>$rol, 'clave'=>$rol . ':' . $id, 'correo'=>$correo] : null;
+    }
+
+    public function enlaceRecordatorio(array $p, array $destino): string
+    {
+        if ($this->responsableRecordatorio($p) !== $destino) {
+            throw new PedidosException('Cambió el responsable del pedido.', 409);
+        }
+        if ($destino['rol'] === 'proveedor') {
+            return (new ProveedorEnlaceService($this->pedidos))->emitir($p);
+        }
+        if ($destino['rol'] === 'despacho') {
+            $url = $this->emitirInicioDespacho($p);
+            if (!$url) {
+                throw new PedidosException('Despacho no disponible.', 409);
+            }
+            return self::urlBase() . '/o/despacho/iniciar#' . basename($url);
+        }
+        $u = $this->receptor($p);
+        if ('recepcion:' . $u['IdUsuario'] !== $destino['clave'] || $u['Email'] !== $destino['correo']) {
+            throw new PedidosException('Cambió el responsable de recepción.', 409);
+        }
+        return $this->crearUrlRecepcion($p, $u, null);
+    }
+
+    private function receptor(array $pedido): array
+    {
+        $u = $this->pedidos->model()->receptorDeObra((int) $pedido['IdObra']);
+        if (!$u || !filter_var($u['Email'], FILTER_VALIDATE_EMAIL)) {
+            throw new PedidosException('Obra sin responsable activo con correo válido.', 409);
+        }
+        $ctx = $this->pedidos->contexto($u['IdUsuario']);
+        if (!in_array('RECEPCIONISTA', $ctx['actores'], true) || !$this->pedidos->visible($ctx, $pedido)) {
+            throw new PedidosException('Responsable sin permiso de recepción.', 403);
+        }
+        return $u;
+    }
+
+    // El worker reconstruye el enlace sin guardar la credencial en la cola ni en el historial.
+    private static function tokenRecepcion(int $evento, string $usuario): string
+    {
+        $secret = getenv('TOKEN_SECRET');
+        if (!$secret) {
+            throw new \RuntimeException('Falta la configuración de enlaces.');
+        }
+        return hash_hmac('sha256', 'recepcion:v1:' . $evento . ':' . strtolower($usuario), $secret);
+    }
+
+    public function emitirRecepcion(array $pedido, int $evento): int
+    {
+        $u = $this->receptor($pedido);
+        $token = self::tokenRecepcion($evento, $u['IdUsuario']);
+        $horas = (int) $this->pedidos->config()['enlace_horas'];
+        return $this->pedidos->model()->crearEnlace(
+            (int) $pedido['IdOrdenCompra'], $u['IdUsuario'], hash('sha256', $token),
+            (new \DateTimeImmutable("+{$horas} hours"))->format('c'), null,
+            contacto: ['Email' => $u['Email']], salida: $evento
+        );
+    }
+
+    public function destinoRecepcion(int $idEnlace, int $evento, string $usuario): array
+    {
+        $token = self::tokenRecepcion($evento, $usuario);
+        $r = $this->resolver($token);
+        if ((int) $r['enlace']['IdPedidoEnlace'] !== $idEnlace || (int) $r['enlace']['IdEventoSalida'] !== $evento) {
+            throw new PedidosException('Enlace de recepción no disponible.', 404);
+        }
+        return ['email' => $r['enlace']['CorreoDestino'], 'url' => self::urlBase() . '/o/recepcion/gestion#' . $token];
+    }
+
     /** Enlace para el propio sistema (avisos al proveedor); null si no aplica. */
     public function emitirParaSistema(array $p, string $idUsuario): ?string
     {
@@ -154,6 +327,74 @@ class EnlacesService
         }
     }
 
+    public function emitirInicioDespacho(array $p): ?string
+    {
+        $id = (string) ($p['IdRepartidor'] ?? '');
+        $model = $this->pedidos->model();
+        $entrega = $model->ultimaEntregaTransportista((int) $p['IdOrdenCompra']);
+        if (!$entrega || !$this->retiroDisponible($p, $id)) {
+            return null;
+        }
+        $token = bin2hex(random_bytes(32));
+        $horas = (int) $this->pedidos->config()['enlace_horas'];
+        $model->crearEnlace((int) $p['IdOrdenCompra'], $id ?: null, hash('sha256', $token),
+            (new \DateTimeImmutable("+{$horas} hours"))->format('c'), null, 'INICIO_DESPACHO', null, $entrega);
+        Audit::log('QR_DESPACHO_EMITIDO', 'OrdenCompra', (string) $p['IdOrdenCompra'], ['horas' => $horas]);
+        return self::urlBase() . '/o/despacho/' . $token;
+    }
+
+    private function retiroDisponible(?array $p, string $id): bool
+    {
+        return $p && $p['EstadoActual'] === 'ENTREGADO_A_TRANSPORTISTA'
+            && strcasecmp((string) $p['IdRepartidor'], $id) === 0
+            && ($id === '' ? !empty($p['Transportista']) : $this->pedidos->model()->usuarioEsRepartidor($id));
+    }
+
+    public function despachoRecibido(string $token): bool
+    {
+        return preg_match('/^[a-f0-9]{64}$/D', $token)
+            && $this->pedidos->model()->qrDespachoRecibido(hash('sha256', $token));
+    }
+
+    public function despacho(string $token, ?array $confirmacion = null): array
+    {
+        $model = $this->pedidos->model();
+        return $model->db()->transaction(function () use ($model, $token, $confirmacion) {
+            $confirmar = $confirmacion !== null;
+            $r = $this->resolver($token, 'INICIO_DESPACHO', $confirmar);
+            $p = $model->pedido($r['id'], $confirmar);
+            if ($this->despachoRecibido($token)) {
+                throw new PedidosException('El despacho ya fue recibido.', 409);
+            }
+            $usuario = (string) $r['ctx']['idUsuario'];
+            if (!$confirmar && $p && $p['EstadoActual'] === 'EN_RUTA'
+                && ($usuario === '' || $model->usuarioEsRepartidor($usuario))) {
+                return ['iniciado' => true];
+            }
+            if (!$this->retiroDisponible($p, $usuario)) {
+                throw new PedidosException('Este retiro ya no está disponible para iniciar el despacho.', 409);
+            }
+            if (!$confirmar) {
+                return [
+                    'numeroOC' => $p['NumeroOC'], 'destino' => $p['ObraNombre'],
+                    'ventanaDesde' => PedidosService::iso($p['VentanaDesde']),
+                    'ventanaHasta' => PedidosService::iso($p['VentanaHasta']),
+                ];
+            }
+            if (($confirmacion['confirmar'] ?? null) !== true ||
+                array_diff_key($confirmacion, array_flip(['token', 'confirmar', 'fechaEstimadaEntrega', 'observaciones']))) {
+                throw new PedidosException('Solo se permite confirmar el inicio del despacho.', 422);
+            }
+            $this->pedidos->transicionar($r['ctx'], $r['id'], [
+                'estadoNuevo' => 'EN_RUTA',
+                'fechaEstimadaEntrega' => $confirmacion['fechaEstimadaEntrega'] ?? null,
+                'observaciones' => $confirmacion['observaciones'] ?? null,
+            ], 'ENLACE');
+            $model->registrarUsoEnlace((int) $r['enlace']['IdPedidoEnlace']);
+            return ['iniciado' => true];
+        });
+    }
+
     public static function urlBase(): string
     {
         $url = (string) (getenv('APP_URL') ?: 'http://localhost');
@@ -165,15 +406,52 @@ class EnlacesService
     // ========================================================
 
     /** @return array{enlace:array, ctx:array, id:int} */
-    private function resolver(string $token): array
+    private function resolver(string $token, string $proposito = 'GENERAL', bool $bloquear = false): array
     {
         $noValido = new PedidosException('Este enlace no es válido o venció. Pida uno nuevo.', 404);
         if (!preg_match('/^[a-f0-9]{64}$/', $token)) {
             throw $noValido;
         }
-        $enlace = $this->pedidos->model()->enlacePorHash(hash('sha256', $token));
+        $enlace = $this->pedidos->model()->enlacePorHash(hash('sha256', $token), $proposito, $bloquear);
         if (!$enlace) {
             throw $noValido;
+        }
+        if ($proposito === 'INICIO_DESPACHO') {
+            $model = $this->pedidos->model();
+            $p = $model->pedido((int) $enlace['IdOrdenCompra'], $bloquear);
+            $evento = $enlace['IdEventoEntrega'];
+            if (!$p || ($evento !== null && (int) $evento !== $model->ultimaEntregaTransportista((int) $p['IdOrdenCompra']))
+                || ($evento === null && $p['Tipo'] !== 'RETIRO')
+                || strcasecmp((string) $p['IdRepartidor'], (string) $enlace['IdUsuario']) !== 0) {
+                throw $noValido;
+            }
+            if (!$enlace['IdUsuario'] && $evento && $p['Transportista']) {
+                $ctx = ['esAdmin' => false, 'actores' => ['REPARTIDOR'], 'idUsuario' => null, 'idContacto' => null,
+                    'alcance' => ['despacho' => (int) $p['IdOrdenCompra']], 'externo' => 'Entrega:' . $evento];
+                return ['enlace' => $enlace, 'ctx' => $ctx, 'id' => (int) $p['IdOrdenCompra']];
+            }
+        }
+        if (!$enlace['IdUsuario']) {
+            throw $noValido;
+        }
+        // La emisión manual también fija el correo, pero no consume el evento único de salida.
+        if ($proposito === 'GENERAL' && ($enlace['IdEventoSalida'] !== null || $enlace['CorreoDestino'] !== null)) {
+            $id = (int) $enlace['IdOrdenCompra'];
+            $pedido = $this->pedidos->model()->pedido($id);
+            if (!$pedido) {
+                throw $noValido;
+            }
+            try {
+                $u = $this->receptor($pedido);
+            } catch (PedidosException) {
+                throw $noValido;
+            }
+            if (strcasecmp($u['IdUsuario'], $enlace['IdUsuario']) !== 0 || strcasecmp($u['Email'], $enlace['CorreoDestino']) !== 0) {
+                throw $noValido;
+            }
+            $ctx = ['idUsuario' => $u['IdUsuario'], 'actores' => ['RECEPCIONISTA'], 'esAdmin' => false,
+                'alcance' => ['despacho' => $id], 'idContacto' => null];
+            return compact('enlace', 'ctx', 'id');
         }
         $ctx = $this->pedidos->contexto($enlace['IdUsuario']);
         return ['enlace' => $enlace, 'ctx' => $ctx, 'id' => (int) $enlace['IdOrdenCompra']];
@@ -193,7 +471,7 @@ class EnlacesService
         return $salida;
     }
 
-    /** Qué muestra la página: check, chat, consulta o cerrado. */
+    /** Qué muestra la página: check, formulario, consulta o cerrado. */
     public function estado(string $token): array
     {
         $r = $this->resolver($token);
@@ -206,7 +484,7 @@ class EnlacesService
         } elseif (!$acciones) {
             $modo = 'CONSULTA';
         } else {
-            $modo = array_reduce($acciones, fn($c, $a) => $c && $a['simple'], true) ? 'CHECK' : 'CHAT';
+            $modo = array_reduce($acciones, fn($c, $a) => $c && $a['simple'], true) ? 'CHECK' : 'FORMULARIO';
         }
 
 
@@ -214,14 +492,14 @@ class EnlacesService
             'modo'     => $modo,
             'usuario'  => $this->pedidos->model()->nombreUsuario($r['ctx']['idUsuario']),
             'expiraEn' => PedidosService::iso($r['enlace']['ExpiraEn']),
-            'iaDisponible' => (new PedidosAsistente($this->pedidos))->habilitado(),
-            'vozModelo'    => (new VozService())->habilitado(),
             'pedido'   => [
                 'numeroOC' => $d['numeroOC'], 'estado' => $d['estado'], 'obra' => $d['obra']['nombre'],
                 'proveedor' => $d['proveedor']['nombre'], 'ventanaDesde' => $d['ventanaDesde'], 'ventanaHasta' => $d['ventanaHasta'],
                 'eta' => $d['fechaEstimadaEntrega'], 'responsableRecepcion' => $d['responsableRecepcion'],
                 'riesgo' => $d['riesgo'], 'alertas' => $d['alertas'], 'siguienteActor' => $d['siguienteActor'],
-                'items' => $d['items'], 'transportista' => $d['transportista'] ?? null,
+                'inspeccion' => $d['inspeccion'] ?? null,
+                'items' => isset($d['inspeccion']) ? array_values(array_filter($d['items'], static fn($i) => $i['despachada'] !== null)) : $d['items'],
+                'transportista' => $d['transportista'] ?? null,
                 'eventos' => array_slice(array_reverse($d['eventos']), 0, 5),
             ],
             'acciones'     => $acciones,
@@ -229,160 +507,6 @@ class EnlacesService
         ];
     }
 
-    /**
-     * Mensaje de la persona (texto escrito o dictado). Responde una consulta con datos del sistema o
-     * devuelve una PROPUESTA que la persona debe confirmar; nunca ejecuta.
-     *
-     * @param string[] $mensajes últimos mensajes de la persona (para completar datos entre turnos)
-     */
-    public function chat(string $token, array $mensajes): array
-    {
-        $r = $this->resolver($token);
-        $cfg = $this->pedidos->config();
-        $this->limitar($r);
-
-        $limpios = [];
-        foreach (array_slice($mensajes, -4) as $m) {
-            if (is_string($m) && trim($m) !== '') {
-                $limpios[] = mb_substr(trim($m), 0, (int) $cfg['texto_max']);
-            }
-        }
-        if (!$limpios) {
-            throw new PedidosException('Escriba o diga su mensaje.', 422);
-        }
-        // Una pregunta se interpreta sola: si se mezcla con lo anterior, el modelo la toma por la acción en curso
-        $ultimo = end($limpios);
-        if (preg_match('/[?¿]/u', $ultimo) === 1) {
-            $limpios = [$ultimo];
-        }
-        $texto = mb_substr(implode("\n", $limpios), -(int) $cfg['texto_max']);
-
-        $d = $this->pedidos->detalle($r['ctx'], $r['id']);
-        $acciones = $this->accionesOperativas($d);
-        $resumen = $this->pedidos->respuestaConsulta($d);
-        $asistente = new PedidosAsistente($this->pedidos);
-
-        if (!$acciones || in_array($d['estado'], PedidosService::ESTADOS_FINALES, true)) {
-            return ['tipo' => 'consulta', 'respuesta' => $resumen];
-        }
-        if (!$asistente->habilitado()) {
-            return ['tipo' => 'sin_ia', 'respuesta' => 'El asistente no está disponible ahora. ' . $resumen];
-        }
-
-        $p = $asistente->interpretar($r['ctx'], $texto, $r['id'], self::OPERATIVOS);
-
-        if ($p['intencion'] === 'consultar') {
-            return ['tipo' => 'consulta', 'respuesta' => $resumen . ' ' . $this->queHacer($d, $acciones)];
-        }
-        if ($p['estadoNuevo'] === null) {
-            $opciones = implode('; ', array_map(fn($a) => '«' . $a['etiqueta'] . '»', $acciones));
-            return ['tipo' => 'no_entendido', 'respuesta' => 'No entendí qué quiere registrar. Ahora se puede: ' . $opciones . '. ' . $this->queHacer($d, $acciones)];
-        }
-        if (!$p['valida']) {
-            return [
-                'tipo' => 'faltan', 'propuesta' => $p,
-                'respuesta' => 'Para registrar «' . $p['etiqueta'] . '» me falta o hay que corregir: ' . implode(' ', $p['errores'])
-                    . ' ' . $this->queHacer($d, array_values(array_filter($acciones, fn($a) => $a['estadoNuevo'] === $p['estadoNuevo']))),
-            ];
-        }
-        return ['tipo' => 'propuesta', 'propuesta' => $p, 'respuesta' => $this->resumirPropuesta($p)];
-    }
-
-    /** Qué debe decir la persona para avanzar, en lenguaje simple (qué datos pide cada paso disponible). */
-    private function queHacer(array $d, array $acciones): string
-    {
-        $skus = implode(', ', array_map(fn($i) => $i['sku'], $d['items']));
-        $partes = [];
-        foreach ($acciones as $a) {
-            $pide = [];
-            if ($a['requiereRepartidor']) {
-                $pide[] = 'el nombre de quien retira';
-            }
-            if ($a['requiereEta']) {
-                $pide[] = 'la hora estimada de entrega (por ejemplo «llego hoy a las 15:00»)';
-            }
-            if ($a['items'] === 'RECEPCION') {
-                $pide[] = "cuánto recibió de cada producto ({$skus})";
-            } elseif ($a['items'] === 'DESPACHO') {
-                $pide[] = "cuánto puede despachar de cada producto ({$skus})";
-            }
-            if ($a['requiereObservacion']) {
-                $pide[] = 'el motivo';
-            }
-            if ($a['requiereEvidencia']) {
-                $pide[] = 'el número de guía o una foto';
-            }
-            $partes[] = '«' . $a['etiqueta'] . '»' . ($pide ? ': dígame ' . implode(', ', $pide) : ': solo dígame que lo hizo');
-        }
-        return $partes ? 'Para avanzar puede decir, por ejemplo — ' . implode(' · ', $partes) . '.' : '';
-    }
-
-    /** Límite de uso por enlace y minuto (cada llamada al modelo cuesta). */
-    private function limitar(array $r): void
-    {
-        if ($this->pedidos->model()->contarChatEnlace((int) $r['enlace']['IdPedidoEnlace']) > (int) $this->pedidos->config()['enlace_chat_por_minuto']) {
-            throw new PedidosException('Está usando el enlace muy rápido. Espere unos segundos.', 429);
-        }
-    }
-
-    /** Texto → voz con el modelo de audio (la página lo reproduce). @return array{audio:string, formato:string} */
-    public function hablar(string $token, string $texto): array
-    {
-        $r = $this->resolver($token);
-        $this->limitar($r);
-        $voz = new VozService();
-        if (!$voz->habilitado()) {
-            throw new PedidosException('La voz del asistente no está configurada.', 409);
-        }
-        try {
-            return ['audio' => $voz->sintetizar($texto), 'formato' => 'wav'];
-        } catch (MensajeriaException $e) {
-            throw new PedidosException($e->getMessage(), $e->codigoHttp() === 429 ? 429 : 503);
-        }
-    }
-
-    /** Voz → texto con el modelo de audio (WAV en base64). El texto vuelve al chat como un mensaje más. */
-    public function escuchar(string $token, string $audio): array
-    {
-        $r = $this->resolver($token);
-        $this->limitar($r);
-        $voz = new VozService();
-        if (!$voz->habilitado()) {
-            throw new PedidosException('La voz del asistente no está configurada.', 409);
-        }
-        try {
-            return ['texto' => $voz->transcribir($audio)];
-        } catch (MensajeriaException $e) {
-            throw new PedidosException($e->getMessage(), $e->codigoHttp() >= 500 ? 503 : 422);
-        }
-    }
-
-    private function resumirPropuesta(array $p): string
-    {
-        $t = 'Voy a registrar «' . $p['etiqueta'] . '» en la orden ' . $p['numeroOC'] . '.';
-        if ($p['fechaEstimadaEntrega']) {
-            try {
-                $t .= ' Hora estimada de entrega: ' . (new \DateTimeImmutable($p['fechaEstimadaEntrega'], new \DateTimeZone('America/Santiago')))->format('d-m H:i') . '.';
-            } catch (\Throwable) {
-            }
-        }
-        if ($p['items']) {
-            $t .= ' Cantidades: ' . implode(', ', array_map(fn($i) => $i['sku'] . ' ' . rtrim(rtrim(number_format($i['cantidad'], 2, '.', ''), '0'), '.') . ($i['danado'] ? ' dañado' : ''), $p['items'])) . '.';
-        }
-        if ($p['observaciones']) {
-            $t .= ' Motivo: ' . $p['observaciones'] . '.';
-        }
-        foreach ($p['advertencias'] as $w) {
-            $t .= ' ' . $w;
-        }
-        return $t . ' ¿Confirma?';
-    }
-
-    /**
-     * Ejecuta un paso. Sin chat solo se admiten pasos "simples" (botón de check); con chat
-     * (`viaChat`) entra la propuesta confirmada por la persona. En ambos casos rige la misma
-     * validación del servicio.
-     */
     public function accion(string $token, array $in): array
     {
         $r = $this->resolver($token);
@@ -400,15 +524,13 @@ class EnlacesService
             throw new PedidosException('Ese paso no está disponible para usted en este momento.', 409);
         }
 
-        $viaChat = ($in['viaChat'] ?? false) === true;
-        $voz = ($in['voz'] ?? false) === true;
-        // Sin chat (botones y formulario de la página) solo pasan los campos del formulario; la validación es la misma
-        $cuerpo = $viaChat ? $in : array_intersect_key($in, array_flip(
+        if (isset($in['viaChat']) || isset($in['voz']) || isset($in['viaAgente'])) {
+            throw new PedidosException('Confirme el paso desde el formulario.', 422);
+        }
+        $cuerpo = array_intersect_key($in, array_flip(
             ['transportista', 'fechaEstimadaEntrega', 'observaciones', 'items', 'evidencia']));
         $cuerpo['estadoNuevo'] = $estadoNuevo;
-        $canal = !$viaChat ? 'ENLACE' : ($voz ? 'VOZ' : 'AGENTE_IA');
-
-        $res = $this->pedidos->transicionar($r['ctx'], $r['id'], $cuerpo, $canal);
+        $res = $this->pedidos->transicionar($r['ctx'], $r['id'], $cuerpo, 'ENLACE');
         $this->pedidos->model()->registrarUsoEnlace((int) $r['enlace']['IdPedidoEnlace']);
 
         return ['resultado' => $res, 'estado' => $this->estado($token)];

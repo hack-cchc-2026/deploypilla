@@ -1,0 +1,40 @@
+:root { --tinta:#102e57; --azul:#1457ca; --linea:#c5d9ef; }
+* { box-sizing:border-box }
+body {
+    margin:0 auto; max-width:1260px; padding:0 6%;
+    background:radial-gradient(ellipse at 80% 26%,#deedff,transparent 54%),#f7fbff;
+    color:var(--tinta); font:17px/1.55 "Segoe UI",sans-serif;
+}
+header,.marca,a { display:flex; align-items:center; gap:10px }
+header { justify-content:space-between; padding:22px 0; border-bottom:1px solid var(--linea) }
+.marca { font-size:24px; font-weight:800; letter-spacing:-1px }
+a { text-decoration:none; color:var(--azul); font-weight:650 }
+a:hover { text-decoration:underline }
+.portada { display:grid; grid-template-columns:1.1fr 1fr; align-items:center; gap:3%; padding:7% 0 }
+.rubro { font:bold 13px/1.5 Consolas,monospace; letter-spacing:.09em; text-transform:uppercase; color:var(--azul) }
+h1,h2,p { margin:0 }
+h1 { font-size:clamp(42px,5.5vw,80px); line-height:1.02; letter-spacing:-.06em; margin:18px 0 22px; text-wrap:balance }
+em { color:var(--azul); font-style:normal }
+p:not(.rubro) { color:#405875; max-width:50ch }
+.boton { width:fit-content; gap:24px; margin-top:26px; padding:13px 22px; background:var(--azul); color:white; border-radius:9px }
+.boton:hover { background:var(--tinta); text-decoration:none }
+svg { width:100%; max-width:520px; justify-self:center }
+#recorrido { display:grid; grid-template-columns:repeat(3,1fr); padding-bottom:8%; counter-reset:paso }
+article { padding:22px 10% 0 0; border-top:2px solid var(--linea); position:relative; font-size:16px }
+article::before { content:""; position:absolute; left:0; top:-7px; width:12px; height:12px; background:var(--azul); border-radius:50% }
+h2 { font-size:23px; letter-spacing:-.04em; margin-bottom:8px }
+h2::before { counter-increment:paso; content:"0" counter(paso) " / "; font:600 14px Consolas,monospace; color:var(--azul) }
+@media (max-width:760px) {
+    header { padding:14px 0 }
+    .marca { font-size:21px; gap:5px }
+    .marca img { width:34px; height:auto }
+    .portada,#recorrido { grid-template-columns:1fr; gap:22px }
+    .portada { padding:36px 0 }
+    article { padding:0 0 8px 24px; border-top:0; border-left:2px solid var(--linea) }
+    article::before { top:12px; left:-7px }
+}
+@media (prefers-reduced-motion:no-preference) {
+    html { scroll-behavior:smooth }
+    .camion { animation:llegada 1.2s ease-out }
+    @keyframes llegada { from { transform:translateX(-80px); opacity:0 } }
+}

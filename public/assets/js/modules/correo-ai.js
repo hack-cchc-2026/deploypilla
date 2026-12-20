@@ -25,6 +25,7 @@ const CorreoAI = {
                   <p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(m.Extracto)}</p>
                   <p style="overflow-wrap:anywhere">${esc(m.Campos)}</p>
                   ${m.Sugerencia ? '<p>Sugerencia local sin validar · '+esc(m.Sugerencia)+'</p>' : ''}
+                  ${(m.AdjuntosArchivos || []).map(a => `<p><a href="/correo-ai/adjunto?id=${+a.IdAdjuntoCorreo}" target="_blank" rel="noopener">📎 ${esc(a.NombreArchivo)}</a> <small>${esc(a.ContentType)}</small></p>`).join('')}
                   ${JSON.parse(m.Adjuntos || '[]').map(a=>'<pre style="white-space:pre-wrap">'+esc(a.text)+'</pre>').join('')}</details>${esc(m.Remitente)}
                   <br><small>${esc(m.FechaCreacion)}</small></td><td>${esc(m.Estado)}</td>
                   <td>${esc(m.NumeroOC)} ${esc(m.Motivo)}</td><td>

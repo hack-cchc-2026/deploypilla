@@ -206,18 +206,29 @@ const SGR_Obras = {
     },
 
     async abrirFormulario(id) {
+        const [catalogo, ficha] = await Promise.all([
+            SGR.api('/api/obras/recepcionistas'),
+            id ? SGR.api('/api/obras?id=' + encodeURIComponent(id)) : null,
+        ]);
+        if (!catalogo?.success || !Array.isArray(catalogo.data)) {
+            SGR.toast('No se pudo cargar la lista de recepcionistas. Vuelva a intentarlo.', 'error');
+            return;
+        }
         let o = { nombre: '', direccion: '', responsable: '', ventanas: [], capacidad: 1 };
         if (id) {
-            const r = await SGR.api('/api/obras?id=' + encodeURIComponent(id));
-            if (!r || !r.success) { SGR.toast((r && r.message) || 'No se pudo abrir la obra.', 'error'); return; }
-            o = r.data;
+            if (!ficha?.success) { SGR.toast(ficha?.message || 'No se pudo abrir la obra.', 'error'); return; }
+            o = ficha.data;
         }
         this.est.editando = id || null;
         const v = x => this.esc(x ?? '');
         this.abrirModal(id ? 'Editar obra' : 'Nueva obra', `
             <div class="ped-grid-form">
                 <div class="form-group"><label for="obr-nom">Nombre de la obra *</label><input id="obr-nom" class="form-control" maxlength="150" value="${v(o.nombre)}"></div>
-                <div class="form-group"><label for="obr-resp">Responsable de recepción habitual</label><input id="obr-resp" class="form-control" maxlength="150" value="${v(o.responsable)}"></div>
+                <div class="form-group">
+                    <label for="obr-resp">Responsable de recepción habitual</label>
+                    <select id="obr-resp" class="form-control"><option value="">Sin asignar</option></select>
+                    ${catalogo.data.length ? '' : '<small class="ped-ayuda">No hay recepcionistas activos disponibles.</small>'}
+                </div>
             </div>
             <div class="form-group"><label for="obr-dir">Dirección</label><input id="obr-dir" class="form-control" maxlength="250" value="${v(o.direccion)}"></div>
             <div class="form-group"><label for="obr-cap">Recepciones simultáneas (evita choques entre pedidos)</label>
@@ -236,6 +247,14 @@ const SGR_Obras = {
             </div>
             <div id="obr-errores" class="ped-errores"></div>
             <div class="ped-botones"><button class="btn btn-primary" id="obr-guardar">${id ? 'Guardar cambios' : 'Crear obra'}</button><button class="btn" data-cerrar>Cancelar</button></div>`);
+        const selector = document.getElementById('obr-resp');
+        for (const u of catalogo.data) {
+            const etiqueta = u.nombre === u.email ? u.email : `${u.nombre} · ${u.email}`;
+            selector.add(new Option(etiqueta, u.id, false, u.id === o.idResponsableRecepcion));
+        }
+        if (id && o.responsable && !selector.value) {
+            selector.add(new Option(`Conservar valor anterior: ${o.responsable}`, 'conservar', false, true));
+        }
         const tb = document.getElementById('obr-vent');
         document.getElementById('obr-add').addEventListener('click', () => tb.insertAdjacentHTML('beforeend', this.filaVentana()));
         document.getElementById('obr-habil').addEventListener('click', () => {
@@ -251,7 +270,9 @@ const SGR_Obras = {
             dia: Number(tr.querySelector('.obr-v-dia').value),
             desde: tr.querySelector('.obr-v-desde').value, hasta: tr.querySelector('.obr-v-hasta').value,
         }));
-        const body = { nombre: val('obr-nom'), responsable: val('obr-resp'), direccion: val('obr-dir'), ventanas, capacidad: val('obr-cap') === '' ? null : Number(val('obr-cap')) };
+        const body = { nombre: val('obr-nom'), direccion: val('obr-dir'), ventanas, capacidad: val('obr-cap') === '' ? null : Number(val('obr-cap')) };
+        const responsable = val('obr-resp');
+        if (responsable !== 'conservar') body.idResponsableRecepcion = responsable || null;
         const id = this.est.editando;
         if (id) body.id = id;
         const btn = document.getElementById('obr-guardar');

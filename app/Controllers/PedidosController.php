@@ -13,7 +13,6 @@
  * - POST /api/pedidos                  → crear orden de compra (borrador)
  * - PUT  /api/pedidos                  → editar una orden en borrador o devuelta
  * - POST /api/pedidos/transicion       → ejecutar un cambio de estado
- * - POST /api/pedidos/interpretar      → propuesta de cambio a partir de texto libre (IA, no ejecuta)
  * - POST /api/pedidos/obras            → crear una obra
  */
 
@@ -21,11 +20,9 @@ namespace App\Controllers;
 
 use App\Core\Logger;
 use App\Services\EnlacesService;
-use App\Services\PedidosAsistente;
 use App\Services\PedidosException;
 use App\Services\PedidosService;
 use App\Services\ProveedoresService;
-use App\Services\VozService;
 
 class PedidosController extends BaseController
 {
@@ -67,7 +64,10 @@ class PedidosController extends BaseController
             if ($id === null) {
                 throw new PedidosException("Falta el parámetro 'id'.", 422);
             }
-            $this->response->success($this->service->detalle($this->contexto(), $id));
+            $ctx = $this->contexto();
+            $this->response->success($this->request->getQuery('seguimiento') === '1'
+                ? $this->service->seguimiento($ctx, $id)
+                : $this->service->detalle($ctx, $id));
         }, __METHOD__);
     }
 
@@ -75,8 +75,6 @@ class PedidosController extends BaseController
     {
         $this->ejecutar(function () {
             $c = $this->service->catalogos($this->contexto());
-            $c['asistente'] = (new PedidosAsistente($this->service))->habilitado();
-            $c['vozModelo'] = (new VozService())->habilitado();
             $this->response->success($c);
         }, __METHOD__);
     }
@@ -120,10 +118,10 @@ class PedidosController extends BaseController
             if ($id === null) {
                 throw new PedidosException("Falta el campo 'id'.", 422);
             }
-            // El canal AGENTE_IA solo indica que la propuesta vino del asistente; el actor sigue siendo
-            // la persona de la sesión, que la confirmó.
-            $canal = (($body['viaAgente'] ?? false) === true) ? 'AGENTE_IA' : 'WEB';
-            $r = $this->service->transicionar($this->contexto(), $id, $body, $canal);
+            if (!empty($body['viaAgente']) || !empty($body['viaChat']) || !empty($body['voz'])) {
+                throw new PedidosException('Confirme el paso desde el formulario.', 422);
+            }
+            $r = $this->service->transicionar($this->contexto(), $id, $body, 'WEB');
             $this->response->success($r, 'Cambio registrado.');
         }, __METHOD__);
     }
@@ -137,8 +135,7 @@ class PedidosController extends BaseController
             if ($id === null) {
                 throw new PedidosException("Falta el campo 'id' de la orden de compra.", 422);
             }
-            $canal = (($body['viaAgente'] ?? false) === true) ? 'AGENTE_IA' : 'WEB';
-            $this->response->success($this->service->crearRetiro($this->contexto(), $id, $body, $canal), 'Retiro programado.', 201);
+            $this->response->success($this->service->crearRetiro($this->contexto(), $id, $body, 'WEB'), 'Retiro programado.', 201);
         }, __METHOD__);
     }
 
@@ -155,12 +152,16 @@ class PedidosController extends BaseController
         }, __METHOD__);
     }
 
-    public function interpretar(): void
+    public function enlaceEtapa(): void
     {
         $this->ejecutar(function () {
-            $texto = (string) ($this->cuerpo()['texto'] ?? '');
-            $p = (new PedidosAsistente($this->service))->interpretar($this->contexto(), $texto);
-            $this->response->success($p, 'Propuesta lista para confirmar.');
+            $b = $this->cuerpo();
+            $id = $this->entero($b['id'] ?? null);
+            if (!$id || !is_string($b['estado'] ?? null) || array_diff(array_keys($b), ['id', 'estado'])) {
+                throw new PedidosException('Indique solo el pedido y la etapa consultada.', 422);
+            }
+            $this->response->setHeader('Cache-Control', 'no-store');
+            $this->response->success((new EnlacesService($this->service))->emitirEtapa($this->contexto(), $id, $b['estado']));
         }, __METHOD__);
     }
 
@@ -195,17 +196,6 @@ class PedidosController extends BaseController
         }, __METHOD__);
     }
 
-    // ---- Alta de proveedores por voz (agente) ----
-
-    /** POST /api/pedidos/proveedores/interpretar {mensajes:[...]} → propuesta (no crea nada) */
-    public function proveedorInterpretar(): void
-    {
-        $this->ejecutar(function () {
-            $m = $this->cuerpo()['mensajes'] ?? [];
-            $this->response->success((new ProveedoresService($this->service))->interpretar($this->contexto(), is_array($m) ? $m : []));
-        }, __METHOD__);
-    }
-
     /** POST /api/pedidos/proveedores {nombre, organizacion, email, crearAcceso} → alta (al confirmar) */
     public function proveedorCrear(): void
     {
@@ -213,44 +203,6 @@ class PedidosController extends BaseController
             $r = (new ProveedoresService($this->service))->crear($this->contexto(), $this->cuerpo());
             $this->response->success($r, 'Proveedor registrado.', 201);
         }, __METHOD__);
-    }
-
-    /** POST /api/pedidos/voz/hablar {texto} → audio del modelo de voz (solo quien puede registrar proveedores) */
-    public function vozHablar(): void
-    {
-        $this->ejecutar(function () {
-            $this->exigirVoz();
-            $t = $this->cuerpo()['texto'] ?? '';
-            try {
-                $this->response->success(['audio' => (new VozService())->sintetizar(is_string($t) ? $t : ''), 'formato' => 'wav']);
-            } catch (\App\Services\MensajeriaException $e) {
-                throw new PedidosException($e->getMessage(), $e->codigoHttp() >= 500 ? 503 : 422);
-            }
-        }, __METHOD__);
-    }
-
-    /** POST /api/pedidos/voz/escuchar {audio} → texto transcrito */
-    public function vozEscuchar(): void
-    {
-        $this->ejecutar(function () {
-            $this->exigirVoz();
-            $a = $this->cuerpo()['audio'] ?? '';
-            try {
-                $this->response->success(['texto' => (new VozService())->transcribir(is_string($a) ? $a : '')]);
-            } catch (\App\Services\MensajeriaException $e) {
-                throw new PedidosException($e->getMessage(), $e->codigoHttp() >= 500 ? 503 : 422);
-            }
-        }, __METHOD__);
-    }
-
-    private function exigirVoz(): void
-    {
-        if (!(new ProveedoresService($this->service))->puedeRegistrar($this->contexto())) {
-            throw new PedidosException('No tiene permiso para usar la voz del asistente.', 403);
-        }
-        if (!(new VozService())->habilitado()) {
-            throw new PedidosException('La voz del asistente no está configurada.', 409);
-        }
     }
 
     public function crearObra(): void

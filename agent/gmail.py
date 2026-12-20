@@ -63,6 +63,8 @@ def decode(row, mailbox, related):
         parser.feed(body)
         body=''.join(parser.text)
     meta=dict(id=digest(mailbox+':'+str(msg.get('Message-ID') or row['id'])),
+              messageId=str(msg.get('Message-ID') or ''),  # crudo: enhebra el acuse (In-Reply-To/References)
+              ack=bool(msg.get('X-ObraSync-Ack')),         # acuse propio del sistema: no responderle
               thread=digest(mailbox+':'+row['threadId']),sender=sender,trusted=trusted,
               body=body,subject=str(msg.get('Subject','')),related=related,
               received=datetime.fromtimestamp(int(row['internalDate'])/1000,timezone.utc).isoformat())
@@ -71,7 +73,7 @@ def decode(row, mailbox, related):
         if f is part or f.is_multipart():
             continue
         if f.get_content_type()=='application/pdf' or (f.get_filename() or '').lower().endswith('.pdf'):
-            files.append(f.get_payload(decode=True) or b'')
+            files.append({'name':f.get_filename() or 'adjunto.pdf','data':f.get_payload(decode=True) or b''})
             if len(files)>6:
                 return dict(meta,docs=[],fields={},issue='Más de seis documentos')
         elif f.get_content_disposition()=='attachment':

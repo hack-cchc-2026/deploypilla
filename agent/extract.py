@@ -1,4 +1,5 @@
 """Extracción local de documentos y mensajes. Cualquier ambigüedad requiere revisión."""
+import base64
 import hashlib
 import re
 import subprocess
@@ -88,6 +89,7 @@ def canonical(line):
 
 def extract(envelope, files):
     m = dict(envelope, fields={}, docs=[], issue='')
+    m['body'] = re.sub(r'(/o/(?:(?:proveedor|recepcion)/gestion|despacho/iniciar))#[a-f0-9]{64}', r'\1', m.get('body') or '', flags=re.I)
     a = m['fields']
     def put(k, v):
         if k in a and a[k] != v:
@@ -150,9 +152,12 @@ def extract(envelope, files):
         for code in re.findall(r'\bOC-[\w-]+',m['subject'],re.I):
             put('oc',code.upper())
         parse(body)
-        for data in files:
+        for f in files:
+            data = f['data'] if isinstance(f, dict) else f
+            name = f.get('name', 'adjunto.pdf')[:80] if isinstance(f, dict) else 'adjunto.pdf'
             text = pdf(data)
-            m.setdefault('attachments',[]).append({'hash':digest(data),'text':text[:6000]})
+            m.setdefault('attachments',[]).append({'hash':digest(data),'name':name,'text':text[:6000],
+                                                   'content':base64.b64encode(data).decode()})
             parse(text, digest(data))
         if any(k in a and k.upper() not in [d['type'] for d in m['docs']] for k in ('retiro','guia')):
             raise ValueError('Falta documento adjunto')

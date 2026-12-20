@@ -308,4 +308,30 @@ class AuthController extends BaseController
 
         $this->response->success(['avatarUrl' => $avatarUrl], 'Foto de perfil actualizada.');
     }
+
+    /**
+     * POST /api/auth/telegram
+     * Genera el código de vínculo de Telegram del propio usuario (un solo
+     * uso, válido 10 minutos). El usuario lo envía como /start <codigo>
+     * al bot de ObraSync y su TelegramChatId queda enlazado.
+     */
+    public function telegramCodigo(): void
+    {
+        $userId = $this->getUserId();
+        if (!$userId) {
+            $this->response->unauthorized();
+            return;
+        }
+        $codigo = strtoupper(bin2hex(random_bytes(5)));
+        $expira = (new \DateTimeImmutable('now'))->modify('+10 minutes');
+        (new \App\Models\MensajeriaModel())->generarCodigoTelegramUsuario(
+            (string) $userId, $codigo, $expira->format('c')
+        );
+        Audit::log('TELEGRAM_CODIGO_GENERADO', 'Usuario', (string) $userId, null, null, (string) $userId);
+        $this->response->success([
+            'codigo'   => $codigo,
+            'expiraEn' => $expira->format('c'),
+            'instrucciones' => "Abre Telegram, busca el bot de ObraSync y envía: /start {$codigo} (vale 10 minutos).",
+        ], 'Código de vínculo generado.');
+    }
 }

@@ -4,11 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="ObraSync - Trazabilidad de pedidos en obra">
+    <link rel="stylesheet" href="/assets/css/inspeccion.css">
     <title><?= htmlspecialchars($title ?? 'ObraSync') ?></title>
     <link rel="icon" type="image/x-icon" href="/favicon.ico">
     <!-- App instalable (PWA): ver public/manifest.json, public/sw.js, assets/js/pwa.js -->
     <link rel="manifest" href="/manifest.json">
-    <meta name="theme-color" content="#111827">
+    <meta name="theme-color" content="#0b223e">
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="/assets/fonts/manrope-latin.woff2">
     <link rel="apple-touch-icon" href="/assets/img/pwa/apple-touch-icon.png">
     <link rel="stylesheet" href="/assets/css/app.css?v=<?= @filemtime(BASE_PATH . '/public/assets/css/app.css') ?: time() ?>">
     <!-- Lucide Icons (versión fija vía jsDelivr, no unpkg @latest — unpkg no
@@ -60,11 +62,13 @@
     <!-- Contenido principal -->
     <main id="main-content" class="main-content" role="main">
         <header class="content-header">
-            <button id="sidebar-toggle" class="sidebar-toggle" aria-label="Abrir menú">
+            <button id="sidebar-toggle" class="sidebar-toggle" aria-label="Abrir menú" aria-controls="sidebar" aria-expanded="false">
                 <span></span><span></span><span></span>
             </button>
-            <h2 id="page-title"><?= htmlspecialchars($pageTitle ?? 'Dashboard') ?></h2>
+            <span class="section-brand" aria-hidden="true">ObraSync <i data-lucide="chevron-right"></i></span>
+            <h2 id="page-title"><?= htmlspecialchars($pageTitle ?? 'Inicio') ?></h2>
             <div id="header-actions" class="header-actions"></div>
+            <div class="header-date"><i data-lucide="calendar-days"></i><time id="fecha-panel"></time></div>
         </header>
         
         <section id="app-content" class="app-content">
@@ -108,6 +112,15 @@
 
                 <hr style="margin:20px 0;border:none;border-top:1px solid var(--gray-200);">
 
+                <h4 style="font-size:0.9rem;margin-bottom:12px;color:var(--gray-700);">Telegram</h4>
+                <p id="perfil-telegram-estado" style="font-size:0.85rem;color:var(--gray-600);margin-bottom:8px;"></p>
+                <div class="form-actions" style="margin-bottom:8px;">
+                    <button type="button" class="btn btn-secondary" id="btn-perfil-telegram">Vincular Telegram</button>
+                </div>
+                <div id="perfil-telegram-codigo" style="display:none;font-size:0.85rem;background:var(--gray-100);padding:10px;border-radius:6px;"></div>
+
+                <hr style="margin:20px 0;border:none;border-top:1px solid var(--gray-200);">
+
                 <h4 style="font-size:0.9rem;margin-bottom:12px;color:var(--gray-700);">Cambiar contraseña</h4>
                 <div class="form-group">
                     <label for="perfil-pass-actual">Contraseña actual</label>
@@ -129,6 +142,7 @@
     </div>
 
     <!-- Scripts base -->
+    <script src="/assets/js/inspeccion.js"></script>
     <script src="/assets/js/app.js?v=<?= time() ?>"></script>
     <script src="/assets/js/pwa.js?v=<?= time() ?>"></script>
     <?php if (isset($extraJs)): ?>

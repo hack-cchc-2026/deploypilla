@@ -236,6 +236,7 @@ class AuthModel
                 u.Email AS email,
                 u.Activo AS activo,
                 u.FechaCreacion AS creado_en,
+                u.TelegramChatId AS telegram_chat_id,
                 up.Nombres AS nombres,
                 up.Apellidos AS apellidos,
                 up.Telefono AS telefono,

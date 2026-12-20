@@ -36,7 +36,8 @@ class SmtpClient
         string $cuerpo,
         ?string $enRespuestaA = null,
         ?string $referencias = null,
-        ?string $html = null
+        ?string $html = null,
+        ?array $cabecerasExtra = null
     ): string {
         $para = self::limpiarCabecera($para);
         if (!filter_var($para, FILTER_VALIDATE_EMAIL)) {
@@ -58,6 +59,9 @@ class SmtpClient
         }
         if ($referencias !== null && $referencias !== '') {
             $cab[] = 'References: ' . self::limpiarCabecera($referencias);
+        }
+        foreach ($cabecerasExtra ?? [] as $nombre => $valor) {
+            $cab[] = self::limpiarCabecera((string) $nombre) . ': ' . self::limpiarCabecera((string) $valor);
         }
         $cab[] = 'MIME-Version: 1.0';
         $b64 = static fn(string $t): string => rtrim(chunk_split(base64_encode(str_replace(["\r\n", "\r"], "\n", $t)), 76, "\r\n"));
